@@ -8,7 +8,7 @@
 [`sync-upstream-release.yml`](../.github/workflows/sync-upstream-release.yml) 每 6 小时检查一次
 （UTC 00:23、06:23、12:23、18:23，也支持手动派发）：解析上游最新**稳定** release
 （`/releases/latest`，上游的 beta 与 `-sequoia` 预发布都不参与）→ `git merge <tag>` →
-`run-tests.sh` → push main → 调 [`release-cn.yml`](../.github/workflows/release-cn.yml)
+`xcodebuild test` → push main → 调 [`release-cn.yml`](../.github/workflows/release-cn.yml)
 发 `<上游版本>-cn.1`。对应 release 已存在时十几秒内退出，幂等，无需干预。
 
 ```sh
@@ -20,7 +20,7 @@ GitHub 的定时任务可能延迟；需要立即同步时使用上面的手动�
 
 ## 受阻路径：开 issue，不留红叉
 
-汉化 fork 与上游冲突是设计使然，所以 `git merge` 冲突或 `run-tests.sh` 失败都**不算故障**：
+汉化 fork 与上游冲突是设计使然，所以 `git merge` 冲突或 `xcodebuild test` 失败都**不算故障**：
 工作流回滚合并、不推 main，改为开一条带 `sync-blocked` 标签的 issue（标题 `Sync vX.Y.Z needs a hand`，
 正文附冲突文件清单或测试尾部日志），run 本身保持绿色。同一 tag 已有未关闭 issue 时不重复创建。
 标签创建失败时仍创建不带标签的 issue，并在日志中警告，避免标签阻断通知。

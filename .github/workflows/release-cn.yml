@@ -77,7 +77,12 @@ jobs:
           echo "DEVELOPER_DIR=$XCODE_PATH/Contents/Developer" >> "$GITHUB_ENV"
 
       - name: Run tests
-        run: ./Scripts/run-tests.sh
+        # Ad-hoc signed: the release identity is imported only after the tests pass.
+        run: |
+          xcodebuild test -project Tinycast.xcodeproj -scheme Tinycast \
+            -destination "platform=macOS,arch=$(uname -m)" \
+            -derivedDataPath "$RUNNER_TEMP/TestDerivedData" \
+            CODE_SIGN_IDENTITY=- -quiet
 
       - name: Check Chinese localization
         run: ./Scripts/check-localization.sh --extract

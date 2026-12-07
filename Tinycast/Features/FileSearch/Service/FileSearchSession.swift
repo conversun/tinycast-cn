@@ -51,41 +51,44 @@ final class FileSearchSession {
     func search(_ rawQuery: String, filter: FileSearchFilter = .all) -> Task<Void, Never>? {
         let query = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         let request = Request(query: query, filter: filter)
-        guard request != self.request else { return workerTask }
-        enqueue(request)
+        guard request != self.request else { return nil }
+        let task = enqueue(request)
         if request == .recent, let recent {
             results = recent
             state = .ready
         }
-        return workerTask
+        return task
     }
 
     /// Re-runs the published request; Recent's kept rows follow even behind a typed query.
     @discardableResult
-    func refresh() -> Task<Void, Never>? {
-        if let request { enqueue(request) }
-        if request != .recent { return refreshRecent() }
-        return workerTask
+    func refresh() -> Task<Void, Never> {
+        guard let request else { return refreshRecent() }
+        let search = enqueue(request)
+        guard request != .recent else { return search }
+        let recents = refreshRecent()
+        return Task {
+            await search.value
+            await recents.value
+        }
     }
 
     /// Only the kept rows move, so a list on screen never shifts under the pointer.
     @discardableResult
     func refreshRecent() -> Task<Void, Never> {
         Task { [weak self] in
-            await self?.run(.recent)
+            _ = await self?.run(.recent)
         }
     }
 
     /// Idle already means no results and nothing that can publish, so it notifies no observer.
-    @discardableResult
-    func cancel() -> Task<Void, Never>? {
-        guard request != nil else { return workerTask }
+    func cancel() {
+        guard request != nil else { return }
         revision &+= 1
         pending = nil
         request = nil
         results = []
         state = .idle
-        return workerTask
     }
 
     /// A trashed row names a file that is gone, so it leaves the published results with it.
@@ -94,15 +97,18 @@ final class FileSearchSession {
         recent?.removeAll { $0.id == result.id }
     }
 
-    private func enqueue(_ request: Request) {
+    private func enqueue(_ request: Request) -> Task<Void, Never> {
         revision &+= 1
         self.request = request
         state = .searching
         pending = (request, revision)
-        guard workerTask == nil else { return }
-        workerTask = Task { [weak self] in
-            await self?.runWorker()
+        if let workerTask { return workerTask }
+        let task = Task { [weak self] in
+            guard let self else { return }
+            await self.runWorker()
         }
+        workerTask = task
+        return task
     }
 
     private func runWorker() async {
@@ -117,7 +123,6 @@ final class FileSearchSession {
     }
 
     /// Recent's rows are kept whoever asked; stamped, so a late finisher never replaces newer rows.
-    @discardableResult
     private func run(_ request: Request) async -> [FileSearchResult] {
         guard request == .recent else { return await searchOperation(request.query, request.filter) }
         recentStamp &+= 1

@@ -70,15 +70,15 @@ There is no CI workflow and no automated reviewer, so the whole bar in
 ### Chinese fork
 
 `conversun/tinycast-cn` publishes through `release-cn.yml`, not the upstream workflow.
-The intended next stable release is `v0.17.0-cn.1`, based on `v0.17.0` and subsequent main changes.
-Dispatch it with `version=0.17.0-cn.1`, `upstream_tag=v0.17.0`,
+The intended next stable release is `v0.19.1-cn.1`, based on `v0.19.1`.
+Dispatch it with `version=0.19.1-cn.1`, `upstream_tag=v0.19.1`,
 an exact verified source commit, `prerelease=false`, and a Chinese `release_notes` changelog.
 Supply a fresh Chinese changelog for each release, including any changes pulled from upstream
 after the named stable tag.
 The source may include newer upstream `main` commits; the release tag always points to the
 verified fork commit.
 
-The workflow runs on `macos-26` with Xcode 26, checks localization and runs the harnesses,
+The workflow runs on `macos-26` with Xcode 26, checks localization and runs the `xcodebuild test` suites,
 builds a signed Universal app,
 checks both architectures in the app and its three helpers, and verifies signatures. From that
 same signed app it packages both `Tinycast-CN-<version>.dmg` for manual/Homebrew installation

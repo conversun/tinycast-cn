@@ -13,7 +13,7 @@ The command palette is a borderless floating `NSPanel` hosting SwiftUI; see
 - **The flat `selection` index must match the visible row order exactly**, including the inline
   calculator card at index 0 when present. Selection is the single source of truth for highlight and
   activation. `Features/PaletteRowIndex.swift` is that mapping and stays **Foundation-only and pure**
-  (no SwiftUI, no AppKit), so `PaletteSelectionTests` compiles the shipped type rather than a copy.
+  (no SwiftUI, no AppKit), so `PaletteSelectionTests` drives the shipped type rather than a copy.
   Section headers are not selectable and never consume an index.
 - **A menu owns native text input while it is open.** Its panel becomes key so the menu field gets an
   AppKit field editor; the palette field stays mounted and inert beneath it.
@@ -163,7 +163,8 @@ whole stack for that same root search from any depth.
 `EscapeKeyBehavior` (General settings) can trade the walk back for the old behavior: under
 `closeAndPopToRoot` an empty field closes the window and resets it immediately, whatever Pop to Root
 Search says. Clearing the query is still the first press either way. In compact mode, expanded
-launcher root search always clears, then collapses, then closes, under either preference.
+launcher root search always collapses to the bar, clearing the query, then closes, under either
+preference.
 
 The header draws a back chevron on **every** screen but the launcher: leaving is what the icon
 slot means once you are off the root, and a slot that changed shape with provenance would read
@@ -277,8 +278,8 @@ The compact bar lays `panelScrim` over its capsule and buttons through a mask th
 reveal, as the expanded panel lays it over its glass; the selected button stays out of the mask so
 its tint reads undimmed.
 
-At expanded launcher root, Escape clears the query while setting `forceExpanded`, so clearing and
-collapsing remain separate presses. The next Escape clears that flag and collapses; another closes.
+At expanded launcher root, Escape clears both the query and `forceExpanded`, so one press returns
+to the bar whether typing or ↓ expanded it, since the bar is compact's resting state; another closes.
 Menus and argument fields still take precedence, and sub-screen navigation keeps its own behavior.
 A summon clears `forceExpanded` whenever the field is empty, so a launcher Pop to Root Search
 restores still opens as the bar; a kept query, screen or extension restores expanded as before.
