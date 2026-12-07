@@ -157,7 +157,19 @@ jobs:
           ditto -x -k "$ZIP" "$SCRATCH"
           EXPANDED_APP="$SCRATCH/Tinycast.app"
           ./Scripts/verify-signature.sh "$EXPANDED_APP"
-          "${TMPDIR:-/tmp}/tinycast-harness/UpdatesTests" "$EXPANDED_APP"
+          RESULT="$RUNNER_TEMP/released-app-trust.xcresult"
+          TEST_RUNNER_TINYCAST_TEST_RELEASED_APP="$EXPANDED_APP" xcodebuild test-without-building \
+            -project Tinycast.xcodeproj -scheme Tinycast \
+            -destination "platform=macOS,arch=$(uname -m)" \
+            -derivedDataPath "$RUNNER_TEMP/TestDerivedData" -resultBundlePath "$RESULT" \
+            -only-testing:'TinycastTests/UpdatesTests/theReleasedAppIsTrustedOnlyByItsOwnCertificate()' \
+            CODE_SIGN_IDENTITY=- -quiet
+          # A skipped check exits 0, so require that the trust check actually ran and passed.
+          PASSED="$(xcrun xcresulttool get test-results summary --path "$RESULT" | plutil -extract passedTests raw -)"
+          if [ "$PASSED" != "1" ]; then
+            echo "::error::The released app's update-trust check did not run (passed: $PASSED)"
+            exit 1
+          fi
           for BIN in "$EXPANDED_APP/Contents/MacOS/Tinycast" \
             "$EXPANDED_APP/Contents/Helpers/ClipboardTextHelper" \
             "$EXPANDED_APP/Contents/Helpers/FileIndexHelper" \

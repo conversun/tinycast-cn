@@ -274,6 +274,17 @@ struct UpdatesTests {
         #expect(BundleSignature.trustedHash(of: copy, runningCertificate: certificate) == nil)
     }
 
+    private static let releasedApp = ProcessInfo.processInfo.environment["TINYCAST_TEST_RELEASED_APP"]
+
+    // Release CI points this at the app expanded from the updater ZIP, before it is published.
+    @Test(.enabled(if: releasedApp != nil))
+    func theReleasedAppIsTrustedOnlyByItsOwnCertificate() throws {
+        let app = URL(filePath: try #require(Self.releasedApp), directoryHint: .isDirectory)
+        let certificate = try Self.signingCertificate(of: app)
+        #expect(BundleSignature.trustedHash(of: app, runningCertificate: certificate) != nil)
+        #expect(BundleSignature.trustedHash(of: app, runningCertificate: Data([1, 2, 3])) == nil)
+    }
+
     @Test func aMissingBundleCannotBeTrusted() throws {
         let scratch = try ScratchDirectory("update-signing")
         let missing = scratch.url.appending(path: "missing.app", directoryHint: .isDirectory)
