@@ -253,8 +253,7 @@ struct UpdateCheckTests {
 
         func seedStaleRelease() throws {
             let release = try #require(
-                ReleaseFeed.newest(
-                    from: UpdateCheckTests.feed("1.1.0-cn.1"), channel: .stable, architecture: .current))
+                ReleaseFeed.newest(from: UpdateCheckTests.feed("1.1.0-cn.1"), channel: .stable))
             let cache: [String: Any] = [
                 "lastCheckedAt": Date.distantPast.timeIntervalSinceReferenceDate,
                 "latest": try JSONSerialization.jsonObject(with: JSONEncoder().encode(release))

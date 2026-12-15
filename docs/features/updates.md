@@ -14,9 +14,8 @@ uninstall` and `brew list` keep working unchanged.
 - **The archive is a zip, never the DMG.** A zip expands with `ditto`; a DMG would have to be mounted,
   which means a volume, a Spotlight handle and a detach that can fail. A release published without a
   zip is not installable and is not offered.
-- **The zip is chosen by architecture.** CN publishes one `-Universal-` zip for both architectures.
-  Intel takes the universal zip and is offered nothing if it is missing. Apple silicon can prefer a
-  thin zip when one exists, and otherwise uses universal.
+- **The updater requires `Tinycast-CN-Universal-<version>.zip`.** Both architectures use
+  the same archive. The updater skips releases without an exact match.
 - **Nobody ever runs `xattr`.** An archive Tinycast fetched itself is not quarantined: macOS sets
   that flag for sandboxed downloaders and for apps that opt in with `LSFileQuarantineEnabled`, and
   Tinycast is neither. `Quarantine` checks anyway through `getxattr`/`removexattr` rather than the
@@ -95,9 +94,7 @@ Versions through `0.11.19-cn.1` lack the CN updater. They must upgrade once by D
 (`brew upgrade --cask --greedy tinycast-cn` includes a cask marked `auto_updates true`).
 Debug and upstream bundle ids are development channels and never consume the CN feed.
 
-The Intel build is _not_ a channel. It shares the stable tag, version, bundle id and signature, so it
-resolves to `.stable` like any other; `ReleaseArchitecture` picks its asset, and nothing about
-identity changes.
+Intel and Apple silicon Macs share the same tag, version, bundle id and signature on each channel.
 
 ## Checking
 

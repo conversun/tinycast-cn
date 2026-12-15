@@ -21,31 +21,16 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  sync:
-    runs-on: macos-26
+  resolve:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
     outputs:
       should_release: ${{ steps.meta.outputs.should_release }}
       version: ${{ steps.meta.outputs.version }}
       prerelease: ${{ steps.meta.outputs.prerelease }}
       upstream_tag: ${{ steps.meta.outputs.upstream_tag }}
-      source_commit: ${{ steps.merge.outputs.source_commit }}
-      merged: ${{ steps.merge.outputs.merged }}
     steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: main
-          fetch-depth: 0
-
-      - name: Select Xcode 26
-        run: |
-          XCODE_CANDIDATES=(/Applications/Xcode_26*.app)
-          if [ ! -e "${XCODE_CANDIDATES[0]}" ]; then
-            echo "::error::No Xcode 26.x found on this runner."
-            exit 1
-          fi
-          XCODE_PATH="$(printf '%s\n' "${XCODE_CANDIDATES[@]}" | sort -V | tail -n1)"
-          echo "DEVELOPER_DIR=$XCODE_PATH/Contents/Developer" >> "$GITHUB_ENV"
-
       - name: Resolve upstream release
         id: meta
         env:
@@ -67,11 +52,14 @@ jobs:
           fi
           VERSION="${UPSTREAM_TAG#v}-cn.1"
           RELEASE_TAG="v${VERSION}"
-          SHOULD_RELEASE=true
-          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            SHOULD_RELEASE=false
-            echo "Release $RELEASE_TAG already exists; nothing to do."
-          fi
+          STATUS="$(curl -sS -o /dev/null -w '%{http_code}' --retry 3 \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG")"
+          case "$STATUS" in
+            200) SHOULD_RELEASE=false; echo "Release $RELEASE_TAG already exists; nothing to do." ;;
+            404) SHOULD_RELEASE=true ;;
+            *) echo "::error::Release lookup failed (HTTP $STATUS)."; exit 1 ;;
+          esac
           {
             echo "should_release=${SHOULD_RELEASE}"
             echo "version=${VERSION}"
@@ -79,13 +67,35 @@ jobs:
             echo "upstream_tag=${UPSTREAM_TAG}"
           } >> "$GITHUB_OUTPUT"
 
+  sync:
+    needs: resolve
+    if: needs.resolve.outputs.should_release == 'true'
+    runs-on: macos-26
+    outputs:
+      source_commit: ${{ steps.merge.outputs.source_commit }}
+      merged: ${{ steps.merge.outputs.merged }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Select Xcode 26
+        run: |
+          XCODE_CANDIDATES=(/Applications/Xcode_26*.app)
+          if [ ! -e "${XCODE_CANDIDATES[0]}" ]; then
+            echo "::error::No Xcode 26.x found on this runner."
+            exit 1
+          fi
+          XCODE_PATH="$(printf '%s\n' "${XCODE_CANDIDATES[@]}" | sort -V | tail -n1)"
+          echo "DEVELOPER_DIR=$XCODE_PATH/Contents/Developer" >> "$GITHUB_ENV"
+
       # A localization fork conflicts with upstream by design, so a blocked merge is news, not a
       # fault: it reports through the issue below and leaves the run green.
       - name: Merge upstream release into main
         id: merge
-        if: steps.meta.outputs.should_release == 'true'
         env:
-          UPSTREAM_TAG: ${{ steps.meta.outputs.upstream_tag }}
+          UPSTREAM_TAG: ${{ needs.resolve.outputs.upstream_tag }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -125,7 +135,7 @@ jobs:
         if: steps.merge.outputs.merged == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
-          UPSTREAM_TAG: ${{ steps.meta.outputs.upstream_tag }}
+          UPSTREAM_TAG: ${{ needs.resolve.outputs.upstream_tag }}
           BLOCKER: ${{ steps.merge.outputs.blocker }}
           DETAIL: ${{ steps.merge.outputs.detail }}
         run: |
@@ -169,13 +179,13 @@ jobs:
           )"
 
   release:
-    needs: sync
+    needs: [resolve, sync]
     if: needs.sync.outputs.merged == 'true'
     uses: ./.github/workflows/release-cn.yml
     with:
-      version: ${{ needs.sync.outputs.version }}
-      prerelease: ${{ needs.sync.outputs.prerelease == 'true' }}
-      upstream_tag: ${{ needs.sync.outputs.upstream_tag }}
+      version: ${{ needs.resolve.outputs.version }}
+      prerelease: ${{ needs.resolve.outputs.prerelease == 'true' }}
+      upstream_tag: ${{ needs.resolve.outputs.upstream_tag }}
       ref: ${{ needs.sync.outputs.source_commit }}
-      release_notes: "同步上游 ${{ needs.sync.outputs.upstream_tag }}，保留中文本地化和拼音搜索。"
+      release_notes: "同步上游 ${{ needs.resolve.outputs.upstream_tag }}，保留中文本地化和拼音搜索。"
     secrets: inherit
