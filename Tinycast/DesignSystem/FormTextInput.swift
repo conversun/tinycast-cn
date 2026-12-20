@@ -46,7 +46,8 @@ struct FormTextInput: NSViewRepresentable {
         (view.cell as? InputCell)?.inset = metrics.spacing.xl
         if view.isEditable != isEnabled { view.isEditable = isEnabled }
         if view.isSelectable != isEnabled { view.isSelectable = isEnabled }
-        if view.stringValue != text { view.stringValue = text }
+        let editor = view.currentEditor() as? NSTextView
+        if editor?.hasMarkedText() != true, view.stringValue != text { view.stringValue = text }
         view.setAccessibilityLabel(label)
         view.wantsFocus = focused
         view.updateFocus()

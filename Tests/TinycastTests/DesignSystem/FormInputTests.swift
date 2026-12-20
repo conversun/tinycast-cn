@@ -10,6 +10,26 @@ struct FormInputTests {
 
     // MARK: Single-line input
 
+    @Test(arguments: [true, false])
+    func refreshingTheFieldPreservesCompositionUntilCommitOrCancellation(_ commit: Bool) throws {
+        let field = try SingleLineField(appearance: .dark, text: "前")
+        let editor = try field.focus()
+        editor.setSelectedRange(NSRange(location: 1, length: 0))
+        let current = NSRange(location: NSNotFound, length: 0)
+        for prefix in ["n", "ni", "nih", "niha", "nihao"] {
+            editor.setMarkedText(
+                prefix, selectedRange: NSRange(location: prefix.utf16.count, length: 0),
+                replacementRange: current)
+            field.draft.placeholder = prefix
+            field.render()
+            try #require(editor.hasMarkedText())
+            #expect(editor.string == "前" + prefix)
+        }
+        editor.insertText(commit ? "你好" : "", replacementRange: current)
+        #expect(!editor.hasMarkedText())
+        #expect(field.draft.name == (commit ? "前你好" : "前"))
+    }
+
     @Test(arguments: appearances)
     func singleLineInputIsANativeField(_ appearance: AppAppearance) throws {
         let field = try SingleLineField(appearance: appearance)
@@ -397,6 +417,7 @@ private final class TextArea {
 private final class Draft {
     var text = ""
     var selection: TextSelection?
+    var placeholder = "Placeholder"
     var name = ""
     var focused = false
 }
@@ -408,7 +429,7 @@ private struct SingleLineFixture: View {
     var body: some View {
         FormTextInput(
             text: $draft.name, focused: $draft.focused,
-            placeholder: "Placeholder", label: "Test", moveFocus: moveFocus)
+            placeholder: draft.placeholder, label: "Test", moveFocus: moveFocus)
     }
 }
 

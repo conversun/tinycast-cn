@@ -346,6 +346,36 @@ struct QuicklinkCoordinatorTests {
         #expect(scenario.palette.selection == (fromPalette ? 1 : 0))
     }
 
+    @Test func aCommittedNameCanBeSavedBeforeTheFieldLosesFocus() throws {
+        let scenario = try makeScenario()
+        scenario.coordinator.editQuicklink(nil)
+        @Bindable var session = try #require(scenario.coordinator.editor)
+        session.link = "https://example.com/new"
+        let host = NSHostingView(
+            rootView: FormTextInput(
+                text: $session.name, focused: .constant(true), label: "Quicklink name", moveFocus: { _ in }))
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 300, height: 48),
+            styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        let editor = try #require(window.firstResponder as? NSTextView)
+        let current = NSRange(location: NSNotFound, length: 0)
+        editor.setMarkedText(
+            "nihao", selectedRange: NSRange(location: 5, length: 0), replacementRange: current)
+        host.rootView.placeholder = "Updated"
+        host.layoutSubtreeIfNeeded()
+        try #require(editor.hasMarkedText())
+        editor.insertText("你好", replacementRange: current)
+        scenario.coordinator.saveQuicklink()
+
+        let reopened = QuicklinkStore(directory: scratch.url)
+        reopened.load()
+        #expect(reopened.enabled(matching: "你好").map(\.name) == ["你好"])
+    }
+
     @Test func disabledFeatureBlocksOpeningAnEditorAndSavingAnExistingDraft() throws {
         let scenario = try makeScenario()
         scenario.settings.quicklinksEnabled = false
