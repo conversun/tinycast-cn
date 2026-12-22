@@ -23,6 +23,24 @@ struct PaletteNavigationTests {
         #expect(!Self.searchingLauncher().canGoBack)
     }
 
+    @Test func queryHistoryReturnsToTheDraftAfterWalkingBackAndForward() {
+        let state = PaletteState()
+        state.query = "first"
+        state.recordQueryHistory()
+        state.query = "second"
+        state.recordQueryHistory()
+        state.query = "draft"
+
+        #expect(state.moveQueryHistory(by: -1))
+        #expect(state.query == "second")
+        #expect(state.moveQueryHistory(by: -1))
+        #expect(state.query == "first")
+        #expect(state.moveQueryHistory(by: 1))
+        #expect(state.query == "second")
+        #expect(state.moveQueryHistory(by: 1))
+        #expect(state.query == "draft")
+    }
+
     @Test func aPushedScreenOpensAsFreshAsAPreparedOne() {
         let state = Self.searchingLauncher()
         state.push(mode: .clipboard)

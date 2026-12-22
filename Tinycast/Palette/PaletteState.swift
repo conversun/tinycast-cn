@@ -13,7 +13,12 @@ final class PaletteState {
     var mode: PaletteMode = .launcher { didSet { restoredSelection = nil } }
     /// The screens below `mode`, innermost last: a summon starts a new one, navigating pushes on.
     private(set) var backStack: [PaletteFrame] = []
-    var query: String = "" { didSet { restoredSelection = nil } }
+    var query: String = "" {
+        didSet {
+            restoredSelection = nil
+            if !applyingQueryHistory { queryHistoryIndex = nil }
+        }
+    }
     @ObservationIgnored private(set) var restoredSelection: Int?
     var selection: Int = 0
     var selectedWidget: LauncherWidget?
@@ -59,6 +64,10 @@ final class PaletteState {
     private(set) var commandHeld = false
     /// A chord is a tap, so the numbering waits out the tap before it claims the trailing labels.
     @ObservationIgnored private var commandHoldTask: Task<Void, Never>?
+    @ObservationIgnored private var applyingQueryHistory = false
+    @ObservationIgnored private var queryHistory: [String] = []
+    @ObservationIgnored private var queryHistoryIndex: Int?
+    @ObservationIgnored private var queryHistoryDraft = ""
     /// Set by a chord: the numbering stays hidden until ⌘ is let go.
     @ObservationIgnored private var commandChorded = false
     /// True while a form field owns the keyboard, so the palette's own text keys stay out of it.
@@ -192,6 +201,31 @@ final class PaletteState {
     func rewriteQuery(_ text: String) {
         query = text
         queryRewriteToken = UUID()
+    }
+
+    func recordQueryHistory() {
+        let value = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { return }
+        queryHistory.removeAll { $0 == value }
+        queryHistory.append(value)
+        queryHistory = Array(queryHistory.suffix(50))
+        queryHistoryIndex = nil
+    }
+
+    func moveQueryHistory(by delta: Int) -> Bool {
+        guard !queryHistory.isEmpty else { return false }
+        let index = queryHistoryIndex ?? {
+            queryHistoryDraft = query
+            return queryHistory.count
+        }()
+        let next = min(max(index + delta, 0), queryHistory.count)
+        guard next != index else { return true }
+        queryHistoryIndex = next
+        let value = next == queryHistory.count ? queryHistoryDraft : queryHistory[next]
+        applyingQueryHistory = true
+        query = value
+        applyingQueryHistory = false
+        return true
     }
 
     func preserveSelection() {

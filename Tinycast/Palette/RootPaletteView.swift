@@ -585,6 +585,9 @@ struct RootPaletteView: View {
                 }
                 // Marked text owns these keys: an IME drives its candidate window with them.
                 if vm.isComposing { return .ignored }
+                if searchFocused, press.modifiers.isEmpty, vm.moveQueryHistory(by: 1) {
+                    return .handled
+                }
                 if isCollapsed {
                     if compactSelection.command != nil {
                         activateCompactSelection()
@@ -606,6 +609,9 @@ struct RootPaletteView: View {
                     return .handled
                 }
                 if vm.isComposing { return .ignored }
+                if searchFocused, press.modifiers.isEmpty, vm.moveQueryHistory(by: -1) {
+                    return .handled
+                }
                 let bare = press.modifiers.isDisjoint(with: [.command, .control, .option, .shift])
                 if isCollapsed {
                     guard
@@ -1678,6 +1684,7 @@ struct RootPaletteView: View {
             return
         }
         let screen = screen
+        vm.recordQueryHistory()
         screen.activate(at: selection(in: screen))
     }
 
