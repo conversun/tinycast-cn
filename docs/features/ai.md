@@ -392,8 +392,11 @@ Each connection has an ordered, deduplicated list of exact model identifiers. Wh
 Tinycast asks the configured provider for the models available to the entered key and uses the result
 for search-as-you-type completion and validation. It never renders the whole provider catalog at once;
 selected models stay visible and search shows at most twelve additions. Discovery is debounced,
-cacheless and never persists the typed key. A
-custom gateway may not implement a model-list endpoint, so exact identifiers can always be entered
+cacheless and never persists the typed key. On Google's own endpoint, discovery uses Gemini's native
+model list and keeps entries that advertise `generateContent`. If a model omits
+`supportedGenerationMethods`, discovery skips just that entry.
+
+A custom gateway may not implement a model-list endpoint, so exact identifiers can always be entered
 manually. A gateway can also list an incomplete catalog under any preset, so search offers the typed
 identifier whenever no loaded model is named by it exactly, even beside partial matches; Return still
 adds only an exact catalog match, so a typed prefix never becomes a stored identifier. Tinycast does
@@ -445,6 +448,11 @@ into answer text. `AIThinkTagDecoder` holds back a tag split across deltas, drop
 between the closing tag and the answer, and flushes an unclosed block as reasoning. Anthropic
 system messages are lifted into its top-level `system` field; the other HTTP routes keep system
 messages in the OpenAI message array.
+
+`AIStreamDecoder` assembles Chat Completions tool calls by index. When a provider such as Gemini
+omits indices, it groups fragments by call ID in first-seen order. A continuation without either
+identifier can only extend a single pending call. Ambiguous fragments end the stream before any
+tool in the batch runs.
 
 `AIResponsesDecoder` handles Responses text and refusal deltas, thinking activity, usage and
 terminal failures behind the same SSE parser. It releases function calls only after
@@ -940,6 +948,11 @@ on wake; it stops polling while the Mac sleeps. A failed read keeps the last num
 chat reply on Claude lands, and Codex hands over what each turn read. Older reads cannot replace
 newer results, and a forced refresh requested during a read runs as soon as it completes. Nothing
 is cached on disk. The first read takes about a second.
+
+The [AI Usage widget](widgets.md) shares this monitor. With the menu-bar switch off, a visible
+widget starts polling and hiding it pauses polling while retaining successful readings in memory.
+Removing the last source of demand clears the readings. Switching accounts discards the previous
+account’s data. The menu-bar switch controls the status item and alerts independently of the widget.
 
 **Usage alerts** (`aiUsageAlerts`, on by default) shows a HUD when a window crosses 80% or 95%,
 and when one that was at least 80% falls below half of where it was, which only a reset does.

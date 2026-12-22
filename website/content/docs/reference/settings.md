@@ -10,8 +10,6 @@ the menu bar icon. It's a regular, resizable window.
 `ocr` finds **Search text in images and PDFs**, and `caps lock` finds **Hyper Key**. Choosing a
 result takes you straight to that setting.
 
-There are 24 panes in four groups.
-
 ## General
 
 ### General
@@ -57,8 +55,9 @@ is on, **Macs** lists your Macs and **Delete iCloud Data** removes Tinycast's da
 
 ### Permissions
 
-Shows whether **Accessibility**, **Full Disk Access**, **Calendars** and **Microphone** access is
-granted, and opens the right System Settings pane. See [Permissions](/docs/permissions).
+Check which apps Tinycast can control in System Settings and review **Full Disk Access**,
+**Calendars** and **Microphone**. The [control permission name](/docs/permissions#accessibility)
+depends on your macOS version.
 
 ## Launcher
 
@@ -71,6 +70,7 @@ granted, and opens the right System Settings pane. See [Permissions](/docs/permi
 | Quicklinks      | [Quicklinks](/docs/launcher/quicklinks) switch, its commands, behavior, import and export                                             |
 | Apple Shortcuts | [Apple Shortcuts](/docs/features/apple-shortcuts) switch (**Off**), a row per shortcut from the Shortcuts app, and **Open Shortcuts** |
 | Fallbacks       | Which [fallbacks](/docs/launcher/fallbacks) show under a search, and their order                                                      |
+| Widgets         | [Widget Gallery](/docs/launcher/widgets), order and width, weather city, flight number, world clocks and **Hide note and chat titles** |
 
 Most rows have a launcher checkbox, a shortcut recorder and an [alias](/docs/launcher/aliases)
 field. Long lists have a filter field.

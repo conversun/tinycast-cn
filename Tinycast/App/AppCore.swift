@@ -57,6 +57,7 @@ final class AppCore {
     let pinnedEmoji = PinnedEmojiStore()
     let runningApps = RunningAppsMonitor()
     let palette = PaletteState()
+    @ObservationIgnored private(set) lazy var widgets = WidgetCoordinator(core: self)
     let fileIndexer = FileIndexer()
     @ObservationIgnored private(set) lazy var fileSearch = FileSearchSession(index: fileIndexer.index)
     let dictionary = DictionarySession()
@@ -104,8 +105,8 @@ final class AppCore {
                 title: String(localized: "Enable Dictation?"),
                 message: String(
                     localized: """
-                        Tinycast needs microphone access for dictation and Accessibility to paste into \
-                        other apps. Audio is processed on this Mac.
+                        Dictation needs microphone access. To paste into other apps, allow Tinycast \
+                        under “\(Permissions.appControlName)”. Audio is processed on this Mac.
                         """),
                 symbol: "waveform", confirmTitle: String(localized: "Continue"), tone: .neutral,
                 confirmRole: .standard)
@@ -243,8 +244,8 @@ final class AppCore {
         appIndex: appIndex, palette: palette, windowController: windowController,
         paletteCoordinator: paletteCoordinator, core: self)
     @ObservationIgnored private(set) lazy var emojiCoordinator = EmojiCoordinator(
-        frequentEmoji: frequentEmoji, settings: settings, windowController: windowController,
-        paletteCoordinator: paletteCoordinator)
+        index: emojiIndex, frequentEmoji: frequentEmoji, settings: settings, appIndex: appIndex,
+        palette: palette, paletteCoordinator: paletteCoordinator)
     @ObservationIgnored private(set) lazy var calculatorCoordinator = CalculatorCoordinator(
         calcHistory: calcHistory, paletteCoordinator: paletteCoordinator, core: self)
     @ObservationIgnored private(set) lazy var calendarCoordinator = CalendarCoordinator(
@@ -398,7 +399,7 @@ final class AppCore {
             }
             updateCoordinator.applyEnabled()
             calendarCoordinator.applyEnabled()
-            Task { await emojiIndex.load(languages: SystemLanguages.preferred) }
+            emojiCoordinator.applyEnabled()
             currencyRates.start()
             updateChecker.onUpdateAvailable = { [weak self] in self?.updateCoordinator.offer($0) }
             updateCoordinator.applyAutomaticChecking()
@@ -717,6 +718,7 @@ final class AppCore {
         settingsFile?.flush()
         cloudSyncCoordinator.flush()
         clipboardTextIndexer?.stop()
+        emojiIndex.stop()
         // Caps Lock first: its remap is the one teardown that outlives the process.
         hyperKey.prepareForTermination()
         windowLayoutCoordinator.prepareForTermination()
@@ -845,6 +847,7 @@ final class AppCore {
             { _ = $0.clipboardEnabled }, reproject: { $0.clipboardCoordinator.applyEnabled() })
         track(
             { _ = $0.clipboardTextSearchEnabled }, reproject: { $0.applyClipboardTextSearch() })
+        track({ _ = $0.emojiEnabled }, reproject: { $0.emojiCoordinator.applyEnabled() })
         track({ _ = $0.fileSearchEnabled }, reproject: { $0.fileSearchCoordinator.applyEnabled() })
         track(
             { _ = $0.fileSearchShowInLauncher },
@@ -861,6 +864,10 @@ final class AppCore {
             { _ = $0.notesShowsInMenuBar }, reproject: { $0.notesCoordinator.applyMenuBarItem() })
         track({ _ = $0.aiEnabled }, reproject: { $0.aiChatCoordinator.applyEnabled() })
         track({ _ = $0.aiEnabled }, reproject: { $0.planUsageCoordinator.applyEnabled() })
+        track({ _ = $0.widgetLayout }) { core in
+            core.widgets.layoutChanged()
+            core.planUsageCoordinator.applyEnabled()
+        }
         track(
             aiSettings, { _ = $0.usageMenuBarEnabled },
             reproject: { $0.planUsageCoordinator.applyEnabled() })
@@ -1114,6 +1121,20 @@ final class AppCore {
     var canInterruptUser: Bool { UpdateReadiness.evaluate(currentActivity) == nil }
 
     // MARK: - Dialogs, routed here so `dialogs` stays the single owner
+
+    func showRaycastBackupNotice() {
+        Task {
+            await RaycastBackupNotice.show(
+                enabled: settings.extensionsEnabled, defaults: .standard, present: dialogs.present
+            ) {
+                if ProcessRole.current == .main, paletteCoordinator.isVisible {
+                    paletteCoordinator.hidePalette(restoreFocus: false)
+                }
+                settingsCoordinator.showSettings(
+                    tab: .extensions, revealing: RaycastBackupNotice.Guide.target)
+            }
+        }
+    }
 
     func showNotice(title: String, message: String, symbol: String, tone: DialogTone) async {
         await dialogs.notice(title: title, message: message, symbol: symbol, tone: tone)

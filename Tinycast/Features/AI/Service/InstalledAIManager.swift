@@ -73,21 +73,6 @@ final class InstalledAIManager {
     }
 
     @discardableResult
-    func refresh(
-        enabledKinds: Set<InstalledAIKind> = Set(InstalledAIKind.managedCLIKinds)
-    ) -> Task<Void, Never> {
-        var tasks: [Task<Void, Never>] = []
-        for kind in InstalledAIKind.managedCLIKinds {
-            if enabledKinds.contains(kind) {
-                tasks.append(refresh(kind: kind))
-            } else {
-                stop(kind: kind)
-            }
-        }
-        return Task { for task in tasks { await task.value } }
-    }
-
-    @discardableResult
     func refresh(kind: InstalledAIKind) -> Task<Void, Never> {
         guard kind != .codex else { return Task {} }
         refreshTasks[kind]?.cancel()
@@ -141,7 +126,7 @@ final class InstalledAIManager {
         guard status(for: .claude).isReady, let executable = status(for: .claude).executable,
             let request = InstalledAIModel.claudeTitleRequest(description)
         else { return nil }
-        let output = await InstalledAIProbe.request(
+        let output = await CommandProbe.request(
             executable: executable, arguments: Self.claudeControlArguments,
             workspace: workspace,
             environment: ExecutableLocator.environment(
@@ -159,7 +144,7 @@ final class InstalledAIManager {
         guard status(for: .claude).isReady, let executable = status(for: .claude).executable else {
             return .unavailable
         }
-        let output = await InstalledAIProbe.request(
+        let output = await CommandProbe.request(
             executable: executable, arguments: Self.claudeControlArguments,
             workspace: workspace,
             environment: ExecutableLocator.environment(
@@ -221,7 +206,7 @@ final class InstalledAIManager {
         }
         let environment = ExecutableLocator.environment(
             running: executable, inherited: launch.inherited(for: kind))
-        let versionResult = await InstalledAIProbe.run(
+        let versionResult = await CommandProbe.run(
             executable: executable, arguments: ["--version"], workspace: workspace,
             environment: environment)
         guard versionResult.status == 0 else {
@@ -235,7 +220,7 @@ final class InstalledAIManager {
         let version = InstalledAIProbe.version(in: versionResult.output)
         switch kind {
         case .claude:
-            let auth = await InstalledAIProbe.run(
+            let auth = await CommandProbe.run(
                 executable: executable, arguments: ["auth", "status", "--json"],
                 workspace: workspace, environment: environment)
             let loggedIn = InstalledAIProbe.loggedIn(inStatusJSON: auth.output)
@@ -247,7 +232,7 @@ final class InstalledAIManager {
                 )
             }
             // No prompt follows the request, so the CLI answers and exits without calling a model.
-            let catalog = await InstalledAIProbe.run(
+            let catalog = await CommandProbe.run(
                 executable: executable, arguments: claudeControlArguments, workspace: workspace,
                 environment: environment,
                 input: Data(InstalledAIModel.claudeInitializeRequest.utf8),
@@ -302,7 +287,7 @@ final class InstalledAIManager {
                     version: version, executable: executable, models: models)
             )
         case .grok:
-            let models = await InstalledAIProbe.run(
+            let models = await CommandProbe.run(
                 executable: executable, arguments: ["models"], workspace: workspace, environment: environment)
             let catalog = InstalledAIModel.grokCatalog(models.output)
             let signedIn = models.status == 0 && InstalledAIModel.grokSignedIn(models.output)
@@ -314,7 +299,7 @@ final class InstalledAIManager {
                     models: signedIn ? catalog : [])
             )
         case .cursor:
-            let auth = await InstalledAIProbe.run(
+            let auth = await CommandProbe.run(
                 executable: executable, arguments: ["status", "--format", "json"],
                 workspace: workspace, environment: environment)
             let loggedIn = InstalledAIProbe.loggedIn(inStatusJSON: auth.output)
@@ -325,7 +310,7 @@ final class InstalledAIManager {
                         phase: .signInRequired, version: version, executable: executable)
                 )
             }
-            let models = await InstalledAIProbe.run(
+            let models = await CommandProbe.run(
                 executable: executable, arguments: ["--list-models"], workspace: workspace,
                 environment: environment)
             let catalog = InstalledAIModel.cursorCatalog(models.output)

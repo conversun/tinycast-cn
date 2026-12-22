@@ -239,16 +239,12 @@ final class ExtensionCoordinator {
         }
     }
 
-    func menuBarIsEnabled(_ reference: ExtensionCommandRef) -> Bool {
-        extensions.menuBarIsEnabled(reference)
-    }
-
     func setMenuBarEnabled(_ enabled: Bool, reference: ExtensionCommandRef) {
         extensions.setMenuBarEnabled(enabled, reference: reference)
     }
 
-    func commandArguments(for entry: AppEntry?) -> [ExtensionCommandArgument]? {
-        guard let entry, entry.kind == .extensionCommand,
+    func commandArguments(for entry: AppEntry) -> [ExtensionCommandArgument]? {
+        guard entry.kind == .extensionCommand,
             let (_, command) = extensions.resolve(entry), !command.arguments.isEmpty
         else { return nil }
         return command.arguments
@@ -279,14 +275,15 @@ final class ExtensionCoordinator {
 
     // MARK: - Host callbacks, routed here so the manager never touches a window itself
 
-    /// The same recorded target the clipboard and emoji paste paths use.
-    var pasteTarget: NSRunningApplication? { paletteCoordinator.targetApp }
+    var targetApp: NSRunningApplication? { paletteCoordinator.targetApp }
 
     /// `getApplications()` reports what the launcher itself indexes, so the two never disagree.
     var applicationURLs: [URL] { SearchScopes.appBundles(in: settings.searchScopes) }
 
     /// True while the palette is on screen — a toast has somewhere to render only then.
     var isPaletteVisible: Bool { paletteCoordinator.isVisible }
+
+    func dismissForPaste() -> InjectionTarget? { paletteCoordinator.dismissForPaste() }
 
     func closeMainWindow() {
         paletteCoordinator.hidePalette(restoreFocus: false)

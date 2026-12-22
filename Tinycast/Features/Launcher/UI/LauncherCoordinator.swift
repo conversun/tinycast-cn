@@ -185,7 +185,7 @@ final class LauncherCoordinator {
         case .pasteSequentially:
             core.clipboardCoordinator.pasteNextInSequence()
         case .searchEmoji:
-            paletteCoordinator.togglePalette(mode: .emoji)
+            core.emojiCoordinator.show()
         case .searchFiles:
             fileSearchCoordinator.show()
         case .searchMenuItems:
@@ -264,6 +264,9 @@ final class LauncherCoordinator {
         case .checkForUpdates:
             dismissPalette()
             core.updateCoordinator.checkForUpdates()
+        case .manageWidgets:
+            dismissPalette()
+            settingsCoordinator.showSettings(tab: .widgets)
         case .settings:
             dismissPalette()
             settingsCoordinator.showSettings()

@@ -22,12 +22,12 @@ enum SyncSettingScope {
             .quicklinksEnabled, .appleShortcutsEnabled, .aiEnabled, .dictationModel,
             .dictationMicrophone, .fileSearchEnabled, .fileSearchScopes, .notesEnabled,
             .notesFolder, .snippetsFolder, .navigationEnabled, .windowManagementEnabled,
-            .clipboardEnabled:
+            .clipboardEnabled, .emojiEnabled, .widgetFlight:
             nil
         case .showInMenuBar: .showInMenuBar
         case .appearance, .animationsEnabled, .iconStyle: .appearance
         case .interfaceSize: .interfaceSize
-        case .compactMode, .compactBarCommands: .windowMode
+        case .compactMode, .compactBarCommands, .widgetLayout: .windowMode
         case .aiSystemPrompt, .aiSystemPromptEnabled: .aiCommands
         case .aiRetention: .aiChats
         case .dictationMode, .dictationPlaysSounds, .dictationDestination,

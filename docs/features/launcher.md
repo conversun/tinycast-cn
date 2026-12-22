@@ -746,6 +746,14 @@ Both actions resolve the current order after mutation. A move follows its entry;
 Favorites, selecting the top on add or the neighbour above the removed row. A typed query pins no
 favorites and keeps its selection when one is toggled.
 
+### Widgets and the start of the results
+
+[Launcher widgets](widgets.md) occupy one selectable row before the Join Meeting card when Search
+is empty. `LauncherScreen` records the prefix length as `entryStart` when it constructs the rows.
+Use that offset for favorites, including files, their actions and reselection after edits.
+`WidgetNavigation` compensates for a join card or widget row appearing or disappearing. The
+normal landing row remains the first result after the widgets. A nonempty query removes the row.
+
 ### ⌘-digit slots
 
 `FavoriteSlots` (`Launcher/Model/FavoriteSlots.swift`) defines ten local palette slots: **⌘1…⌘9 then
@@ -777,12 +785,17 @@ its `Row` case from the section build, so no row searches for its own position.
 
 ## Hiding one result
 
-**Hide from Search**, on a result's ⌘K menu and on **⇧⌘H**, writes exactly what the checkbox in
-Settings writes (`VisibilityStore.setItemVisible(false,…)` against the entry's `preferenceKey`), so
-the row leaves
-every search until that checkbox is ticked again. Nothing else moves: the app stays installed, its
-favorite, alias and learned ranking survive the round trip, and its shortcut keeps firing, because
-`allowsHotKey` gates by category and never by item.
+**Hide from Search** in a result's ⌘K menu (⇧⌘H) clears the item's visibility checkbox in
+Settings. Both call `VisibilityStore.setItemVisible(false,…)` with the entry's `preferenceKey`.
+The title and icon stay legible. The alias field is disabled until the item returns to search.
+A hidden command with a shortcut explains that its shortcut still works. If the modifier-key
+listener needs access, the row names the missing permission instead. Favorites, aliases and
+ranking survive the round trip.
+
+Turning off the whole feature pauses its shortcuts and preserves their bindings. `allowsHotKey`
+checks the category switch. Feature-owned commands use their own feature switch. For example,
+hiding Search Emoji & Symbols still lets its shortcut open the picker. Turning off **Enable Emoji
+Search** pauses the shortcut until the feature is turned back on.
 
 The row is offered only where Settings can undo it, and `KindDescriptor.canHideFromSearch` is that
 rule: per kind, and a new `Kind` case has to answer it to compile. Applications, System Settings,
