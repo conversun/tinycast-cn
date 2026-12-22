@@ -193,7 +193,7 @@ extension WidgetCoordinator {
         var items: [PopoverMenuItem] = []
         func add(
             _ title: String, _ symbol: String, section: Bool = false, shortcut: String? = nil,
-            action: @escaping () -> Void
+             action: @escaping @MainActor () -> Void
         ) {
             items.append(
                 PopoverMenuItem(title: title, systemImage: symbol, startsSection: section, shortcut: shortcut)
