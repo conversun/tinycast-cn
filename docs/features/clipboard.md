@@ -197,7 +197,7 @@ wakes that wait), and an empty queue exits rather than polling.
 Turning either switch off cancels the run in flight; the indexer is kept and reschedules itself once
 that run winds down, which is why `applyClipboardTextSearch` can be called again at any time.
 
-Recognition runs in a bundled `ClipboardTextHelper`, one item at a time, and Vision's and PDFKit's
+The executable in `Helpers/ClipboardTextHelper/` recognizes one item at a time. Its Vision and PDFKit
 state leaves with it. The parent accepts at most 32 KB from the helper's output pipe, propagates
 cancellation, and terminates and reaps a helper that runs past 60 seconds. `ClipboardTextWorker`
 does its blocking read and wait on its own `DispatchQueue`, never the cooperative pool. No helper
@@ -341,8 +341,7 @@ with a card the way the calculator does.
 `ColorValue` (`Model/`, Foundation-only) is that parser. It takes the CSS spellings people copy
 (the four hex lengths, plus `rgb()`/`hsl()`/`oklch()` and their alpha forms in both the comma
 and CSS4 space-and-slash syntax) and stores **sRGB components**, so every notation derives from
-one source rather than a second parser that can drift from it. An extension's tints and grid
-swatches read the same parser, which is how a colour picker's `oklch()` swatch draws as its colour.
+one source rather than a second parser that can drift from it.
 
 Only six-digit hex colours can omit `#`, including all-numeric values like `123456`.
 Clipboard History shows the same swatch for `FF5733` and `#FF5733` and pastes the original text.

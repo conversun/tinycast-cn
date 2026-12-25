@@ -35,13 +35,6 @@ jobs:
     environment: release
     steps:
       - uses: actions/checkout@v7
-        with:
-          # The migration check needs every commit and tag; blobs it never reads.
-          fetch-depth: 0
-          filter: blob:none
-
-      - name: Check migrations
-        run: ./Scripts/check-migrations.sh
 
       - name: Select Xcode 27
         run: ./Scripts/select-xcode.sh
@@ -81,7 +74,8 @@ jobs:
           TAG: v${{ steps.meta.outputs.full_version }}
         run: |
           tags="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')"
-          if git show-ref --verify --quiet "refs/tags/$TAG" || grep -Fxq "$TAG" <<< "$tags"; then
+          existing="$(git ls-remote --refs origin "refs/tags/$TAG")"
+          if [ -n "$existing" ] || grep -Fxq "$TAG" <<< "$tags"; then
             echo "::error::$TAG already exists. Inspect its release and assets before retrying."
             exit 1
           fi
@@ -117,7 +111,7 @@ jobs:
             ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$SIGNING_IDENTITY" DEVELOPMENT_TEAM=J656U8XZ93 \
             OTHER_CODE_SIGN_FLAGS="--timestamp" \
-            PRODUCT_NAME="$DISPLAY_NAME" TINYCAST_BUNDLE_IDENTIFIER="$BUNDLE_ID" \
+            TINYCAST_PRODUCT_NAME="$DISPLAY_NAME" TINYCAST_BUNDLE_IDENTIFIER="$BUNDLE_ID" \
             TINYCAST_ENTITLEMENTS=Tinycast/TinycastCloud.entitlements TINYCAST_PROVISIONING_PROFILE="$PROFILE" \
             MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
             build

@@ -18,6 +18,11 @@ test("localization gate rejects missing keys and known rendering regressions", (
       recursive: true,
       filter: (file) => !file.endsWith(".generated.swift") && !file.includes("Assets.xcassets"),
     });
+    const calculator = "Packages/CalculatorEngine/Sources/CalculatorEngine";
+    fs.cpSync(path.join(root, calculator), path.join(fixture, calculator), {
+      recursive: true,
+      filter: (file) => !file.endsWith(".generated.swift"),
+    });
     const check = (...args) => spawnSync(process.execPath, [path.join(fixture, "Scripts/check-localization.js"), ...args], {
       encoding: "utf8",
     });
@@ -70,8 +75,16 @@ test("localization gate rejects missing keys and known rendering regressions", (
     fs.writeFileSync(extractedPath, table);
     const covered = check("--extracted", extractedPath);
     assert.equal(covered.status, 0, covered.stdout + covered.stderr);
+    const packageTable = JSON.parse(fs.readFileSync(path.join(fixture, calculator, "Resources/Localizable.xcstrings")));
+    const packageOnlyKey = "Exchange rates unavailable — check your connection.";
+    assert.ok(packageTable.strings[packageOnlyKey]);
+    fs.writeFileSync(extractedPath, JSON.stringify({
+      sourceLanguage: "en", strings: { [packageOnlyKey]: {} }, version: "1.0",
+    }));
+    assert.equal(check("--extracted", extractedPath, "calculator").status, 0);
+    assert.equal(check("--extracted", extractedPath, "app").status, 1);
     fs.writeFileSync(tablePath, table);
-    const viewPath = path.join(fixture, "Tinycast/Features/WindowManagement/Settings/WindowLayoutsSection.swift");
+    const viewPath = path.join(fixture, "Tinycast/Features/WindowManagement/Layouts/Settings/WindowLayoutsSection.swift");
     const view = fs.readFileSync(viewPath, "utf8");
     const changed = view.replace(
       'String(localized: "Save an arrangement, then restore it with one shortcut.")',

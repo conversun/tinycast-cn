@@ -6,7 +6,7 @@ the signing identity itself is in [signing.md](signing.md).
 ## Packaging a DMG locally
 
 ```sh
-./Scripts/build-dmg.sh            # -> build/Tinycast-<version>.dmg (version from project.yml)
+./Scripts/build-dmg.sh            # -> build/Tinycast-<version>.dmg (version from the app bundle)
 ./Scripts/build-dmg.sh 0.5.7      # -> build/Tinycast-0.5.7.dmg
 ```
 
@@ -73,14 +73,15 @@ after the named stable tag.
 The source may include newer upstream `main` commits; the release tag always points to the
 verified fork commit.
 
-The workflow runs on `macos-26` with Xcode 26, checks localization and runs the `xcodebuild test` suites,
-builds a signed Universal app,
+The workflow runs on `xcode-27` with released Xcode 27 (Swift 6.4), checks localization, runs the
+`xcodebuild test` suites and builds a signed Universal app. It
 checks both architectures in the app and its three helpers, and verifies signatures. From that
 same signed app it packages both `Tinycast-CN-<version>.dmg` for manual/Homebrew installation
 and `Tinycast-CN-Universal-<version>.zip` for the updater, using
 `ditto -c -k --keepParent --sequesterRsrc`. Before either asset is uploaded or published,
 the ZIP is expanded into scratch storage, its signature is verified again, and both `arm64`
-and `x86_64` slices are checked in all four binaries.
+and `x86_64` slices are checked in all four binaries. The stable trust check also verifies that the
+published `v0.22.0-cn.1` rollback app has the same valid signing leaf as the new build.
 
 Use the Apple silicon runner even though it also builds Intel slices. The `macos-26-intel`
 hosted image can hang in IconServices while rasterizing system icons; its tests must not be skipped.
@@ -121,12 +122,9 @@ Choose **Actions** → **Release** → **Run workflow** and set the channel and 
   `-beta.N` using the Actions run number. A retry keeps that number. Stable ships the version as-is.
 - **version**: base semver, e.g. `0.2.0`.
 
-Its first step is `Scripts/check-migrations.sh`: a migration that a stable release already shipped
-stops the run until it is deleted ([migrations.md](migrations.md)). The check reads tags and history,
-so the checkout fetches every commit without blobs.
-
-It requests GitHub's `xcode-27` runner first and selects a released Xcode 27. The workflow checks
-for an existing tag or release before signing. It publishes the DMG, zip and signature under
+The workflow requests GitHub's `xcode-27` runner first and selects a released Xcode 27. It checks
+the remote for an existing tag or release before signing and rechecks the tag before publication.
+It publishes the DMG, zip and signature under
 `v<full-version>` at the original commit. Beta is marked as a prerelease. On success
 it also announces the release on Discord. A stable run also dispatches the Website workflow, because
 the site reads the latest version and the [changelog](https://tinycast.dev/changelog/) from GitHub at
@@ -153,8 +151,9 @@ two steps before the release: `./Scripts/deploy-cloudkit-schema.sh iCloud.<bundl
 into Development, then **Deploy Schema Changes** in the CloudKit Console takes it to Production
 ([icloud-sync.md](features/icloud-sync.md#cloudkit)).
 
-Channel builds override `TINYCAST_BUNDLE_IDENTIFIER`, not the target-wide `PRODUCT_BUNDLE_IDENTIFIER`.
-The Dictation helper derives its own identifier with a `.dictation` suffix; signature verification
+Channel builds set `TINYCAST_PRODUCT_NAME` and `TINYCAST_BUNDLE_IDENTIFIER`. Only the app target uses
+the channel name. A global `PRODUCT_NAME` override makes both Swift packages emit the same object file.
+The Dictation helper derives its own identifier with a `.dictation` suffix. Signature verification
 checks that its bundle and signing identifiers agree and remain distinct from the main app.
 
 ### Automatic macOS fallback

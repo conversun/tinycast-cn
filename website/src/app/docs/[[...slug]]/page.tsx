@@ -35,7 +35,7 @@ export default async function Page(props: PageProps<"/docs/[[...slug]]">) {
           githubUrl={`${site.repo}/blob/main/website/content/docs/${page.path}`}
         />
       </div>
-      <DocsBody>
+      <DocsBody className="[&_li>code]:wrap-anywhere [&_p>code]:wrap-anywhere">
         <MDX components={getMDXComponents()} />
       </DocsBody>
     </DocsPage>

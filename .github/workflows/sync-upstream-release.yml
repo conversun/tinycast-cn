@@ -70,7 +70,7 @@ jobs:
   sync:
     needs: resolve
     if: needs.resolve.outputs.should_release == 'true'
-    runs-on: macos-26
+    runs-on: xcode-27
     outputs:
       source_commit: ${{ steps.merge.outputs.source_commit }}
       merged: ${{ steps.merge.outputs.merged }}
@@ -79,16 +79,6 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
-
-      - name: Select Xcode 26
-        run: |
-          XCODE_CANDIDATES=(/Applications/Xcode_26*.app)
-          if [ ! -e "${XCODE_CANDIDATES[0]}" ]; then
-            echo "::error::No Xcode 26.x found on this runner."
-            exit 1
-          fi
-          XCODE_PATH="$(printf '%s\n' "${XCODE_CANDIDATES[@]}" | sort -V | tail -n1)"
-          echo "DEVELOPER_DIR=$XCODE_PATH/Contents/Developer" >> "$GITHUB_ENV"
 
       # A localization fork conflicts with upstream by design, so a blocked merge is news, not a
       # fault: it reports through the issue below and leaves the run green.
@@ -117,11 +107,14 @@ jobs:
             report conflict "$CONFLICTS"
             exit 0
           fi
-          if ! xcodebuild test -project Tinycast.xcodeproj -scheme Tinycast \
+          if ! (./Scripts/select-xcode.sh && \
+            export DEVELOPER_DIR="$(sed -n 's/^DEVELOPER_DIR=//p' "$GITHUB_ENV" | tail -n1)" && \
+            xcodebuild test -project Tinycast.xcodeproj -scheme Tinycast \
             -destination "platform=macOS,arch=$(uname -m)" -derivedDataPath "$RUNNER_TEMP/TestDerivedData" \
-            CODE_SIGN_IDENTITY=- -quiet > /tmp/tests.log 2>&1; then
-            cat /tmp/tests.log
-            report tests "$(tail -n 40 /tmp/tests.log)"
+            -parallel-testing-enabled NO \
+            CODE_SIGN_IDENTITY=- -quiet) > "$RUNNER_TEMP/tests.log" 2>&1; then
+            cat "$RUNNER_TEMP/tests.log"
+            report tests "$(tail -n 40 "$RUNNER_TEMP/tests.log")"
             exit 0
           fi
           git push origin HEAD:main

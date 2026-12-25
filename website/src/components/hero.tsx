@@ -5,6 +5,8 @@ import { latestVersion } from "../lib/version";
 import { Badges } from "./badges";
 import { Button } from "./ui/button";
 import { CommandLine } from "./ui/command-line";
+import { SupportIcon } from "./ui/icon";
+import { Link } from "./ui/link";
 
 export async function Hero() {
   const version = await latestVersion();
@@ -18,13 +20,18 @@ export async function Hero() {
 
       <div className="relative mx-auto max-w-7xl px-4 pb-12 pt-14 sm:px-10 sm:pb-16 lg:pt-20">
         <div className="min-w-0">
-          <p className="blur-in inline-flex items-center gap-2 rounded-full border border-border bg-surface px-3 py-1 font-mono text-micro uppercase text-fg-muted">
+          <Link
+            href={site.changelog}
+            title="View changelog"
+            className="blur-in inline-flex items-center gap-2 rounded-full border border-border bg-surface px-3 py-1 font-mono text-micro uppercase text-fg-muted transition-colors hover:bg-tint/5 hover:text-fg"
+          >
             <span
               aria-hidden="true"
               className="size-1.5 rounded-full bg-violet"
             />
             {version} · {site.platform} · Apple silicon
-          </p>
+            <span className="sr-only">View changelog</span>
+          </Link>
 
           <h1
             className="blur-in mt-6 text-hero"
@@ -70,7 +77,7 @@ export async function Hero() {
           </div>
 
           <div
-            className="blur-in mt-6 flex flex-wrap items-center gap-3"
+            className="blur-in mt-6 flex flex-wrap items-center gap-3 max-[22rem]:gap-2 max-[22rem]:[&>a]:px-2.5"
             style={{ animationDelay: "240ms" }}
           >
             <Button
@@ -79,8 +86,22 @@ export async function Hero() {
               size="md"
               className="rounded-xl"
             >
-              <HugeiconsIcon icon={Download02Icon} size={15} />
+              <HugeiconsIcon
+                icon={Download02Icon}
+                size={15}
+                strokeWidth={2}
+                aria-hidden="true"
+              />
               Download for Mac
+            </Button>
+            <Button
+              href={site.support}
+              variant="outline"
+              size="md"
+              className="rounded-xl"
+            >
+              <SupportIcon size={15} className="text-violet-bright" />
+              Support
             </Button>
           </div>
 

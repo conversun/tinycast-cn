@@ -8,22 +8,8 @@ verify() {
 case "${1:-}" in
   "") verify ;;
   --extract)
-    location=$(mktemp -d "${TMPDIR:-/tmp}/tinycast-localization.XXXXXX")
-    trap 'rm -rf "$location"' EXIT
-    xcodebuild -exportLocalizations -project Tinycast.xcodeproj \
-      -localizationPath "$location" -exportLanguage zh-Hans SWIFT_EMIT_LOC_STRINGS=YES \
-      > "$location/export.log" 2>&1 || { cat "$location/export.log"; exit 1; }
-    found=false
-    while IFS= read -r table; do
-      found=true
-      node Scripts/check-localization.js --extracted "$table"
-    done < <(find "$location/zh-Hans.xcloc/Source Contents" -type f \
-      \( -name Localizable.strings -o -name Localizable.xcstrings \))
-    if [[ "$found" != true ]]; then
-      echo 'No extracted Localizable table found in Xcode export.' >&2
-      exit 1
-    fi
-    verify
+    ./Scripts/sync-strings.sh --check
+    node --test Tests/localization-check-test.js
     ;;
   --help)
     echo 'Usage: ./Scripts/check-localization.sh [--extract]'

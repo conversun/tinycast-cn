@@ -17,7 +17,8 @@ test suites and the purity check in `./Scripts/lint.sh` are what hold them apart
 │ SearchRelevance · LauncherMatch · EntryNaming · ScriptRomanization ·       │
 │ LauncherOrder · LauncherSuggestions · LauncherRankingStore · SearchScopes · │
 │ FileSearch{Query,Result,Scope} ·                                           │
-│ Calculator/* · EmojiCatalog · EmojiGridGeometry · SystemAction ·            │
+│ CalculatorEngine · EmojiCatalog · EmojiGridGeometry · PaletteGridGeometry · │
+│ SystemAction ·                                                             │
 │ VolumeLevel ·                                                              │
 │ WindowCommand · WindowPlacementEngine · WindowActionMemory · WindowLayout/* ·      │
 │ CustomWindowSize{,Store} · Room/* ·                                        │
@@ -51,7 +52,7 @@ test suites and the purity check in `./Scripts/lint.sh` are what hold them apart
 └──────────────────────────────────┬─────────────────────────────────────────┘
                                    │ published through
 ┌─ OBSERVABLE STATE ───────────────▼─────────────────────────────────────────┐
-│ 39 @MainActor @Observable stores, sessions, indices and State types        │
+│ @MainActor @Observable stores, sessions, indices and state types           │
 └──────────────────────────────────┬─────────────────────────────────────────┘
                                    │ rendered by
 ┌─ VIEW ───────────────────────────▼─────────────────────────────────────────┐
@@ -59,8 +60,7 @@ test suites and the purity check in `./Scripts/lint.sh` are what hold them apart
 └────────────────────────────────────────────────────────────────────────────┘
 ```
 
-In the folder tree those become `Model/`, `Service/`, and `UI/` plus `Settings/`; observable state lives
-in whichever of the two owns it.
+Larger features group related work together and use the following directories where useful.
 
 - **`Model/`: pure.** Foundation only, plus SQLite3 or CoreGraphics where the data demands it.
   Everything from the environment is **injected**: `CalcEngine` takes `now` / `calendar` / `rates`,
@@ -84,6 +84,26 @@ and `SystemActionRunner` stay testable without a UI while the "are you sure?" st
 Each `PaletteScreen` supplies its selectable rows in visible order. `PaletteState` clamps the
 selection to that row count. The shared primitives in `DesignSystem/` and system shims in
 `Platform/` may not depend on a feature.
+
+## Local packages
+
+The [root package](../Package.swift) compiles the app sources as a library for indexing and tests.
+Only Xcode builds the app entry point, which requires the signed bundle's identity and Info.plist.
+Both build systems compile the three helper executables and link the same shared libraries.
+`FileIndexing` owns the index format, crawler and queries. `DictationCore` defines the models,
+audio segmentation and worker messages. `ProcessIO` handles length-prefixed messages for the
+dictation helper and the app's other processes.
+
+Each local package owns its tests. The root manifest points to those same test directories so
+SwiftPM and VS Code can run the app and both packages together. The `Tinycast` scheme includes
+each package’s test target directly. The root manifest also exposes `TinycastEndToEndTests` for
+discovery. Selecting a UI test runs it in Xcode’s [isolated app](testing.md#end-to-end-ui-tests).
+
+- [CalculatorEngine](../Packages/CalculatorEngine/Package.swift) owns evaluation, number formatting,
+  clock formatting, the generated tables and localized answers. The app supplies the clock, calendar,
+  regional preferences and rate snapshot. It also owns history and network access.
+- [SyntaxHighlighting](../Packages/SyntaxHighlighting/Package.swift) returns token kinds and UTF-16
+  ranges for a code block. Chat chooses the colours and renders the text.
 
 ## Single-owner core
 
@@ -140,9 +160,7 @@ only two `MenuBarExtra` scenes: Tinycast's own item and the
 calendar's, each inserted by one preference and independent of the other; everything else visible is
 driven imperatively from AppKit. Notes' item and the AI usage gauge are `NSStatusItem`s their
 coordinators add and remove (`NotesCoordinator`, `PlanUsageCoordinator`), since a gauge drawn per
-read and a menu of hosted rows are AppKit's to own. Extension menu extras are dynamic
-`NSStatusItem`s owned entirely by `Features/Extensions/`, through `ExtensionManager`, with no scene
-or lifecycle wiring in the core.
+read and a menu of hosted rows are AppKit's to own.
 
 - **Command palette**: a borderless floating `NSPanel` (`Palette/PalettePanel.swift`) hosting SwiftUI
   via `NSHostingView`, managed by `PaletteWindowController`. It toggles between a compact bar and the
@@ -206,37 +224,38 @@ Tinycast is the main app and the processes it starts, and each of those links to
 | --------------------- | ----------------------------------------------------------------- | -------------------------------------- |
 | Main app              | every engine and every long-lived store                           | launch to quit                         |
 | Settings              | this executable again, `--role=settings`                          | while its window is open               |
+| Color sampler         | this executable again, `--role=color-sampler`, with AppKit’s picker | one foreground color selection         |
 | `ClipboardTextHelper` | text recognition and the thumbnail for one clipboard item         | one item                               |
 | `FileIndexHelper`     | the File Search crawl                                             | one crawl                              |
 | Tinycast Dictation    | the dictation model adapters, as a helper app with its own bundle | until the idle delay or a model switch |
+| An extension          | one installed extension's commands, never a `ProcessRole`         | until `stop` or the idle delay         |
 
 Three rules decide where new work runs:
 
 - **A role is Tinycast.** A `ProcessRole` runs this executable, so it holds Tinycast's privacy grants,
   Keychain items, preferences and `AppPaths`, and only Tinycast's own code runs in one. Code from anyone
-  else, an extension's above all, never runs as a role, so it never holds Tinycast's identity. How
-  extensions run is not decided yet.
+  else never runs as a role, so it never holds Tinycast's identity.
 - **The main app is the hub.** Only it runs engines. Another process asks it for work and mirrors what it
-  knows, and never talks to a third: Settings sends extension changes to the main app rather than running
-  them.
+  knows, and never talks to a third: Settings sends a backup import to the main app rather than running
+  it.
 - **A process lives as long as its work.** On macOS 27 a long-lived process keeps the pages its freed
   memory used, so work with a large passing peak gets a process that exits when the work ends. A headless
   Swift process also costs about 4 MB before it does anything, so always-on work joins a process that is
   already running rather than starting one of its own.
 
-`ProcessLink.spawn` starts any executable with a typed link on its stdin and stdout, and
-`App/ProcessLink+Role.swift` starts this one as a role. A role speaks this build's `Codable` types, so
-both ends must be one build: `Platform/LaunchedExecutable.swift` pins the executable's file identity at
+`ProcessLink.spawn` starts any executable with a typed link on its stdin and stdout, its own frame
+limit and, when asked, a pipe for its stderr, and `App/ProcessLink+Role.swift` starts this one as a
+role. A role speaks this build's `Codable` types, so
+both ends must be one build: `Platform/Processes/LaunchedExecutable.swift` pins the executable's file identity at
 launch, and a role never starts once an update or a rebuild has replaced it; Settings then offers a
-relaunch. Code built apart from Tinycast, such as an extension, declares the Tinycast API version it
-supports instead.
+relaunch.
 
 ## The Settings process
 
 Opening Settings starts a second instance of this same executable, `--role=settings`
 (`App/ProcessRole.swift`), and closing the window ends it. Process lists show it as Tinycast (Settings)
 for as long as the window is open; LaunchServices has no public way to name one process apart from its
-bundle, so `Platform/ProcessDisplayName.swift` sets that name through its SPI, and a macOS without it
+bundle, so `Platform/Processes/ProcessDisplayName.swift` sets that name through its SPI, and a macOS without it
 keeps plain Tinycast. On macOS 27, malloc keeps freed small blocks dirty, so a view tree
 torn down in the main app would never return its pages; a process that exits returns all of them. The
 same binary means one identity: preferences, Keychain items, privacy grants and `AppPaths` are shared,
@@ -244,7 +263,7 @@ and nothing is copied.
 
 - **Lifecycle.** `SettingsCoordinator` keeps its API. In the main app it fronts a
   `SettingsProcessController`, which spawns the child with `ProcessLink.spawn` (stdin and stdout pipes,
-  `Platform/ProcessLink.swift`, framed by `Platform/PipeFraming.swift`) and serves it. In the child it
+  `Platform/Processes/ProcessLink.swift`, framed by `Sources/ProcessIO/PipeFraming.swift`) and serves it. In the child it
   fronts the `SettingsWindowController`. The child's `SettingsApp` carries the menus, sets `.regular`
   before any window exists, and ends on the window's close or on the main app's end of stream. On
   close, Settings sends pending edits and waits asynchronously for the main app to acknowledge them.
@@ -271,19 +290,17 @@ and nothing is copied.
   is adopted.
 - **Work only the main app can do** goes as a `SettingsAction`: the palette editors, rooms, running a
   layout, iCloud Sync, the file index, dictation models, the settings file, updates and Support. MCP
-  edits, authentication, backup operations and extension changes use the same request and reply
-  lifecycle. Losing the connection finishes all pending requests. What only the main app
-  knows comes back as `MainAppStatus`, rebuilt under observation and sent when it changes. Panes reach
-  both through `MainAppLink` in the environment.
+  edits, authentication, backup operations and an extension's settings use the same request and reply
+  lifecycle. Losing the
+  connection finishes all pending requests. Status comes back as `MainAppStatus`, rebuilt under
+  observation and sent when it changes. While the log is visible, Developer Mode requests the
+  selected run's current standard error. Panes use `MainAppLink` for both.
 - **Shortcut recording** pauses the main app's engines through `HotKeyManager.isRecordingInSettings`; the
   child's own `HotKeyManager` is loaded but never activated, so it registers nothing.
-- **Extensions** never run in Settings. `ExtensionLibrary` reads the catalog from disk and mirrors the
-  rest. The main app answers extension library requests. Native extension execution can have its own
-  process and permission model without changing how Settings talks to the main app.
 
 ## Observation
 
-39 types are `@MainActor @Observable`. Nothing uses `ObservableObject` or `@Published`, and views read
+35 types are `@MainActor @Observable`. Nothing uses `ObservableObject` or `@Published`, and views read
 state through `@Environment` rather than `@EnvironmentObject`.
 
 Three things about this model are easy to get wrong:
@@ -321,8 +338,8 @@ House idioms for the sharp edges:
 
 ## The tree
 
-The folder layout is the layering above, made navigable: one folder per feature, each holding
-everything that feature owns.
+Start with the feature in `Tinycast/Features/`. Small features such as Apple Shortcuts stay flat.
+Chat, plan usage, layouts and rooms each keep their own models and UI together.
 
 ```
 Tinycast/
@@ -330,43 +347,63 @@ Tinycast/
                     SharedStateMirror
   DesignSystem/     Theme (the token source), KeyCapChip, SymbolImage,
                     GlassEffectView, PopoverMenu, SettingsComponents, Scrolling/, Interaction/
-  Platform/         system shims: Permissions, LaunchAtLogin, InputSourceSwitcher, ScreenTarget,
-                    AppDisplayName,
-                    NotificationToken, AppPaths, Signposts, HealthTicker, Memo, ActivationPolicy,
-                    PipeFraming, ProcessLink, ProcessDisplayName, LaunchedExecutable, QuickLookPolicy,
-                    Images/, Compression/
-  Resources/        RaycastRuntime.generated.js, the embedded extension runtime
+  Platform/         system shims and shared utilities, including Files/, Images/, Input/,
+                    Localization/, Permissions/, Processes/ and Compression/
+  Resources/        the string catalogs, emoji keyword tables and NowPlaying.js
   Palette/          the palette shell: PalettePanel, PaletteWindowController, RootPaletteView,
                     the PaletteScreen protocol, PaletteCoordinator, PaletteState, PaletteMode
   Windows/          the non-palette AppKit surfaces: AppWindowController, Dialog/, HUD/, About/
   tinycast.icon/    the app icon
   Assets.xcassets/  bundled image sets
-  Migrations/       one-shot repairs, each deleted after one stable release (migrations.md)
   Features/
-    Launcher/ Clipboard/ Calculator/ Calendar/ Emoji/ FileSearch/ MenuSearch/ Notes/
-    Quicklinks/ Snippets/ Uninstall/ SystemActions/ CustomCommands/ HotKeys/ Backup/
-    WindowManagement/ Onboarding/ Updates/ Support/ AI/ Settings/
-    Extensions/
-        Model/      pure: what the suites pin hardest
-        Service/    effects: stores, monitors, runners, AppKit glue
-        UI/         screens, views, and the feature's coordinator
-        Settings/   the feature's own panes
+    AI/             Chat/, Markdown/, PlanUsage/, Providers/, Settings/ and Tools/
+    Calculator/     palette, history, preferences and exchange-rate fetching
+    Clipboard/      Model/, Service/, UI/ and Settings/
+    Extensions/     Model/, Service/, UI/ and Settings/
+    WindowManagement/
+                    shared placement and window access, Layouts/ and Rooms/
+    …               one directory per feature
     Settings/       the Settings shell only: SettingsCoordinator, its window and process controllers,
                     the main app link, the root/sidebar/detail views, the chrome,
                     navigation types, SettingsTab, AppSettings, AppSettingsKey, the settings file
-                    (Model/, Service/, SettingsFileSchema), and Panes/ for the two panes no feature
-                    owns
+                    (Model/, Service/, SettingsFileSchema), and Panes/ for cross-feature settings
+Helpers/            ClipboardTextHelper/, DictationHelper/ and FileIndexHelper/
+Sources/            DictationCore/, FileIndexing/ and ProcessIO/
+Packages/
+  CalculatorEngine/    Package.swift, Sources/CalculatorEngine/, Tests/CalculatorEngineTests/
+  SyntaxHighlighting/  Package.swift, Sources/SyntaxHighlighting/, Tests/SyntaxHighlightingTests/
 Tests/
-  TinycastTests/    the Swift Testing suites, one per file, in folders mirroring Tinycast/
-Scripts/            the data generators, packaging, linting, formatting, editor setup
+  TinycastTests/
+    Features/       one folder per feature, with subfolders for larger areas
+    App/            app composition and shared state
+    DesignSystem/   shared controls, appearance and keyboard focus
+    Migrations/     tests removed with their migration
+    Palette/        palette shell, selection and navigation
+    Platform/       system services and helpers
+    Support/        shared test utilities
+    Fixtures/       bundled test inputs
+  TinycastEndToEndTests/
+    Calculator/     history deletion, cancellation and persistence
+    CustomCommands/ argument entry, confirmation, execution and output
+    DeepLinks/      cold launch, repeated opens and input consent
+    Dictionary/     local lookups and keyboard navigation
+    Emoji/          search, pinning and skin tone rendering
+    Extensions/     launcher fields for a developer extension
+    Notes/          empty state, editing, formatting, switching and cancelling Trash
+    Onboarding/     first-run navigation, completion and relaunch
+    Palette/        selection, visibility, favorites, menus, Escape and Pop to Root Search
+    Quicklinks/     link creation, inline fields and option menus
+    Snippets/       template editing, expansion into Notes, rename and deletion
+    Support/        isolated launches, keyboard actions and Xcode test selection
+Scripts/            data generation, packaging, linting and formatting
 ```
 
-A larger feature splits into all four sub-folders; a small one stays flat, as `Onboarding/` does. `HotKeys/` has no `Settings/` because its Shortcuts pane is part of the Settings
-shell rather than the feature.
+Each helper has its own executable target. A new file under `Helpers/DictationHelper/`, for example,
+goes into the dictation helper alone. Put code shared by the app and helper in the relevant library.
 
 Every `SettingsTab` maps to one `…SettingsView`, and each is a stock `Form` with
 `.formStyle(.grouped)` (see [ui.md](ui.md#settings)). A pane lives with its feature; only a pane no
-feature owns (General, Permissions) lives in `Settings/Panes/`. The four launcher-category panes
+feature owns (General, Navigation, Permissions) lives in `Settings/Panes/`. The four launcher-category panes
 (Applications, System Settings, System Actions, Commands) are thin wrappers over the shared
 `LauncherItemsSection`; Apple Shortcuts pairs its feature switch with the same `LauncherItemsList`.
 

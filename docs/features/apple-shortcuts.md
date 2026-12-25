@@ -20,7 +20,7 @@ leave Carbon while it is off, and re-enabling registers them again.
 - **Only a successful read frees anything.** A shortcut missing from one loses its binding, alias,
   visibility, favorite slot and ranking; a failed read changes nothing, since it can't tell deleted
   from unreadable. An empty read and turning the feature off free nothing either.
-- **`Model/` stays Foundation-only and pure** for `AppleShortcutTests`.
+- **`AppleShortcut.swift` stays Foundation-only and pure** for `AppleShortcutTests`.
 
 ## Discovery
 
@@ -77,7 +77,7 @@ shortcut keeps working. Its filter is membership in `AppIndex.matches`, so it an
 `HotKeyAction.appleShortcut(id:)` persists under `hotkey.appleShortcut.<uuid>` with a
 `boundAppleShortcutIDs` index. `appleShortcutsEnabled` rides in settings backups like the quicklink
 flags, since running a shortcut the user built grants no permission class. Bindings are not in
-`HotkeyBackup`, the same as extension commands.
+`HotkeyBackup`.
 
 ## Tests
 

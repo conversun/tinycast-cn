@@ -58,7 +58,7 @@ uses Spotlight's shortcut.
   left-side device bits, which no display path wants.
 - **The private symbolic-hotkey SPI lives in `Service/SpotlightShortcut.swift` alone**, resolved at
   runtime, so a macOS without it shows the ordinary conflict warning instead of Replace Spotlight.
-- **The private HID SPI lives in `Platform/HIDEventSystem.swift` alone**, resolved at runtime, so a
+- **The private HID SPI lives in `Platform/Input/HIDEventSystem.swift` alone**, resolved at runtime, so a
   macOS without it degrades the Hyper Key to `.remapUnavailable` instead of crashing.
 - **`KeyboardRemapper` only ever removes the Hyper Key's own entries**, tracked in its recovery journal,
   so another tool's mapping for another key always survives Tinycast turning the Hyper Key off.
@@ -78,7 +78,7 @@ keeps a dropped search scope from deleting a working shortcut, and running on un
 covers LaunchServices still resolving an app for a few seconds after it is trashed.
 
 Shortcuts are also spelled as typeable chords (`ctrl+option+left`) in the opt-in
-[settings file](settings-file.md), all but those of content, extensions and Apple Shortcuts.
+[settings file](settings-file.md), all but those of content, Apple Shortcuts and extension commands.
 `HotKeySpelling` is that grammar; `HotKeySettingsFile` applies through `setBinding`, so `UserDefaults`
 stays the one store either way.
 
@@ -92,6 +92,9 @@ and to prune bindings whose record was deleted while Tinycast wasn't running. Th
 Apple Shortcuts keep the same kind of index in `boundAppleShortcutIDs`, pruned not at launch but after
 the first successful read of the library, since a failed read looks exactly like deletion
 (see [apple-shortcuts.md](apple-shortcuts.md#sweeping-deleted-shortcuts)).
+Extension commands persist under `hotkey.extensionCommand.<id>/<command>` and index their entry IDs in
+`boundExtensionCommandIDs`, never pruned at launch: with extensions off no list can say which commands
+are gone. Their chords sync with the other content rows' and stay out of backups, like Apple Shortcuts'.
 
 Snippets index `StoredSnippet.ID`, the file's path, in `boundSnippetIDs`. The store runs only while
 the feature is on, so they are swept not at launch but on every snapshot, by
@@ -247,7 +250,7 @@ installed or repaired.
 
 `KeyboardRemapper` writes through a `KeyboardMappingSystem`. The app uses `HIDEventSystem`, which
 drives the same private IOKit SPI as `hidutil`. `HyperKeyTests` supplies fake keyboards. The SPI is
-bound with `dlsym` in `Platform/HIDEventSystem.swift`, the only file that touches it, so a macOS that
+bound with `dlsym` in `Platform/Input/HIDEventSystem.swift`, the only file that touches it, so a macOS that
 drops a symbol reports `.remapUnavailable` instead of crashing. Each keyboard's original Caps Lock
 mapping is preserved. A matching entry already placed by another tool is left unowned; Tinycast only
 restores an original while the keyboard still carries its own installed mapping. Entries for other

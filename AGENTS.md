@@ -2,9 +2,8 @@
 
 A native macOS menu-bar launcher: fuzzy app launcher, global and per-app hotkeys, a text/image
 clipboard history, an inline calculator, a floating note, snippets, quicklinks, window management
-and an emoji picker. It also **runs Raycast extensions** natively, in JavaScriptCore.
-SwiftUI + AppKit, running as an accessory with no Dock icon (`LSUIElement`). Zero third-party
-dependencies.
+and an emoji picker. SwiftUI + AppKit, running as an accessory with no Dock icon (`LSUIElement`).
+Zero third-party dependencies.
 
 ## Posture: modern-first, always
 
@@ -21,14 +20,13 @@ Prefer current APIs and language features:
   synchronous callback returns and event ordering. When concurrency is needed, prefer structured
   concurrency with clear ownership and cancellation. Strict concurrency checking enforces safety;
   it does not require making operations asynchronous.
-- **Migrate, never wrap.** Adopt modern replacements directly and delete obsolete call sites. Do not
-  keep wrappers that only preserve an old spelling.
+- **Adopt modern APIs directly.** Delete obsolete call sites and wrappers that only preserve an old
+  spelling.
 - **A deprecated API is a defect**, not a warning to live with.
 - **Verify API and language-feature availability** against the SDK and compiler used by the build
   and CI. Use direct availability checks where macOS 27+ APIs require them to preserve macOS 26 support.
 - **No compatibility layers, legacy workarounds or obsolete patterns.** No support below macOS 26 or
-  speculative fallbacks. Keep the implementation direct. Migration code lives only in
-  `Tinycast/Migrations/` and is deleted after one stable release ([migrations.md](docs/migrations.md)).
+  speculative fallbacks. Keep the implementation direct.
 
 Carbon is a deliberate capability-gap dependency rather than inertia: nothing modern registers a
 system-wide chord, and HIToolbox's TIS APIs remain the public input-source mechanism. Full reasoning in
@@ -43,10 +41,13 @@ system-wide chord, and HIToolbox's TIS APIs remain the public input-source mecha
 | `Tinycast/Platform/`     | system shims: `Permissions`, `AppPaths`, `Signposts`, `NotificationToken`, …           |
 | `Tinycast/Palette/`      | the palette shell: panel, window controller, `RootPaletteView`, `PaletteScreen`        |
 | `Tinycast/Windows/`      | the non-palette AppKit surfaces: `Dialog/`, `HUD/`, `About/`, `AppWindowController`    |
-| `Tinycast/Features/`     | one folder per feature; larger ones split `Model/` `Service/` `UI/` `Settings/`        |
-| `Tinycast/Migrations/`   | one-shot repairs of state an older release left behind, each deleted after one release |
-| `Tests/TinycastTests/`   | the `TinycastTests` target: Swift Testing suites, one per file, mirroring `Tinycast/`  |
-| `Scripts/`               | every executable script: data generators, packaging, linting, editor setup             |
+| `Tinycast/Features/`     | one folder per feature, with subfolders for larger areas such as `AI/Chat/`            |
+| `Sources/`               | Swift libraries shared by the app and its helpers                                   |
+| `Helpers/`               | one folder per embedded helper executable                                           |
+| `Packages/`              | independent Swift packages with their own sources, resources and Swift Testing suites |
+| `Tests/TinycastTests/`   | app suites in `Features/` and shared areas, with `Support/` and `Fixtures/`          |
+| `Tests/TinycastEndToEndTests/` | Xcode UI automation grouped by feature, run with the `TinycastEndToEnd` scheme |
+| `Scripts/`               | data generators, packaging, linting and formatting tools                              |
 
 | Read it before you                                         | Doc                                                          |
 | ---------------------------------------------------------- | ------------------------------------------------------------ |
@@ -56,7 +57,6 @@ system-wide chord, and HIToolbox's TIS APIs remain the public input-source mecha
 | build, run or regenerate data                              | [development.md](docs/development.md)                        |
 | add or restyle any view                                    | [ui.md](docs/ui.md)                                          |
 | touch one feature's internals                              | [features/](docs/features/) (each opens with its invariants) |
-| remove or rename anything persisted                        | [migrations.md](docs/migrations.md)                          |
 | package or ship a build                                    | [release.md](docs/release.md)                                |
 
 ## Non-negotiables
@@ -72,12 +72,12 @@ feature's doc, under its own `## Invariants`.
   never anyone else's. Every other process links to the main app and to no other. A store a Settings
   pane writes outside `UserDefaults` is a `SharedDomain`, or the main app writes its stale copy back.
   See [architecture.md](docs/architecture.md#processes).
-- **A file under `Features/*/Model/` may not import AppKit or SwiftUI**, and takes every environment
-  fact (clock, filesystem, home directory, rates) as an injected parameter. `./Scripts/lint.sh` fails
-  on such an import, and the injected environment is what lets a suite test the file deterministically.
-- **Swift 6 language mode: data-race violations are hard errors.** `@MainActor` is the default,
-  model values shared across isolation boundaries are `Sendable`, and exclusive ownership transfer
-  uses `sending`. Heavy or IO-bound work goes off-main. Prefer `@concurrent` async functions when work
+- **Feature models and pure package sources may not import AppKit, SwiftUI or Cocoa.** This includes
+  nested `Model/` folders. Inject environment facts such as the clock and rates for deterministic tests.
+  Keep the purity check in `.swiftlint.yml` covering models when flattening a feature.
+- **Swift 6 treats data-race diagnostics as errors.** Use `@MainActor` for UI and app state.
+  Make shared model values `Sendable` and use `sending` for exclusive ownership transfer.
+  Heavy or IO-bound work goes off-main. Prefer `@concurrent` async functions when work
   must leave the caller's actor; use `Task.detached` when an independent task is needed. Do not add a
   second actor.
 - **Async results can become stale across suspension.** Before applying them, validate cancellation,
@@ -97,36 +97,27 @@ feature's doc, under its own `## Invariants`.
   reference: copy it rather than inventing a second shape. A flag that grants a capability is never
   carried by a backup or by `settings.json`: `snippetsEnabled` is excluded from settings backups so an
   import cannot grant keystroke listening.
-- **Extensions stay inside `Features/Extensions/`.** Every view, row, menu, geometry and sizing
-  constant an extension needs is written and owned there, never added to `DesignSystem/`, never bolted
-  onto `Theme`, and never lifted somewhere another feature can build on it. Another surface may render
-  one as an opaque box (`LauncherScreen` does exactly that with `ExtensionArgumentsAccessory`), but it
-  never reaches inside one. An extension renders untrusted third-party code whose shape we do not
-  control, so it must never be able to force a change on a launcher surface.
-  **Duplicating a view or a piece of layout maths to keep it here is the correct trade**, and the one
-  place the no-duplication rule yields. What _is_ shared: `Theme`'s base tokens (spacing, radius,
-  colour), `InterfaceMetrics` as the view over those same base tokens, `PopoverMenuItem` as a data
-  shape, and `Platform/`. What is never shared: anything with
-  "how an extension looks or moves" in it. `ExtensionActionsPanel` and `ExtensionGridGeometry` exist
-  precisely because the palette's own menu and the emoji grid must stay free to change without them.
 - **`AppEntry.Kind` is the only thing that says what an entry is.** One case per launcher section and
   per `VisibilityStore` category; never re-derive a category by sniffing an entry ID. Which _pane_
   lists a command is a separate fact, and `SettingsTab.ownedCommands` is the only place that states it.
+- **Track every temporary migration in [migrations.md](docs/migrations.md).** Keep its removal
+  checklist current and verify that no migration-only code remains when you remove it.
 - **Generated files are never hand-edited.** `EmojiData.generated.swift` and
   `Resources/EmojiKeywords/` come from `node Scripts/gen-emoji.js`, `CurrencyData.generated.swift` from `node Scripts/gen-currencies.js`,
   `CountryZoneData.generated.swift` from `node Scripts/gen-countries.js`, and
-  `Resources/RaycastRuntime.generated.js` from `Scripts/raycast-runtime/build.mjs`; the runtime is
-  committed so building the app never needs Node.
+  `Features/Extensions/Model/Protocol/*.generated.swift` from
+  `./Scripts/sync-extension-protocol.sh <tag>`, which vendors `TinycastProtocol` at that tag.
 - **`DesignSystem/Scrolling/EdgeDissolve.swift` and `ThinScrollbar.swift` are off-limits.** Both are
   tuned by eye against the palette's floating bars, so any edit is a visual regression. Needing to touch
   one to fix a scroll bug means the real fix belongs elsewhere.
 
 ## Conventions worth knowing up front
 
-- **User-facing text is localized through `Localizable.xcstrings`**: SwiftUI literals as they are,
-  `String(localized:)` wherever text travels as a `String`, one literal per sentence. Run
-  `./Scripts/sync-strings.sh` once after batching source text edits, then translate all eight languages.
-  Lint checks the finished catalog. See [development.md](docs/development.md#localization).
+- **User-facing text uses the owning target's `Localizable.xcstrings`.** Use one literal per sentence.
+  Keep SwiftUI literals as they are and use `String(localized:)` for strings, with `bundle: .module`
+  in a package. Run `./Scripts/sync-strings.sh` once after batching source text edits, then translate
+  all eight languages. Lint checks the app, privacy prompt and calculator catalogs.
+  See [development.md](docs/development.md#localization).
 - **Match symbol icons to the surface.** Settings, the main launcher list and widgets use `IconTile`.
   System actions and built-in commands pair an SF Symbol with an `IconTint` in their catalog.
   A user-made item keeps its symbol and takes its feature tab's tint. Dedicated feature lists use
@@ -147,18 +138,21 @@ feature's doc, under its own `## Invariants`.
 - **Debug builds are their own channel** (`Tinycast Dev.app` / `com.abueammar.tinycast.dev`), so a
   local run never shares prefs, caches, TCC grants or the login item with an installed copy. Anything
   newly persisted must stay keyed by `Bundle.main.bundleIdentifier`.
-- **Tests are Swift Testing suites** (`@Suite`, `@Test`, `#expect`) in the `TinycastTests` target, hosted
-  by the Debug app. They run inside a real app process, so a suite never touches state the machine
+- **Tests are Swift Testing suites** (`@Suite`, `@Test`, `#expect`). Xcode hosts `TinycastTests` in the
+  Debug app. SwiftPM runs them against the same sources as a library. Each package owns its tests,
+  which also run in the shared Xcode scheme. UI automation uses Swift Testing and XCUIAutomation
+  in the separate `EndToEnd` configuration. A suite never touches state the machine
   shares: no `UserDefaults.standard`, `NSPasteboard.general` or real `AppPaths`; scratch state is the
   suite's own. See [testing.md](docs/testing.md#writing-a-suite).
-- **XcodeGen owns the project.** `Tinycast.xcodeproj` is committed but generated from `project.yml`;
-  after editing it, run `xcodegen generate` and commit both. No SwiftPM, and never `Bundle.module`.
+- **Xcode owns signing and app packaging.** Keep `Tinycast.xcodeproj` and the root `Package.swift`
+  in sync when changing targets, dependencies or resources. Xcode's synchronized folders and
+  SwiftPM pick up new Swift files automatically. Keep independent packages under `Packages/`.
 
 ## Before you finish
 
 Follow the [definition of done](docs/testing.md#definition-of-done) for the files you changed.
 
-- For app and test changes, run the full suite and `./Scripts/lint.sh` once on the final inputs.
+- For app, package and test changes, run the full suite and `./Scripts/lint.sh` once on the final inputs.
   The test action builds Debug. Check its output for **no new warnings**.
 - Keep `build/DerivedData` for normal builds. Use `test-without-building` only with matching test
   products. Reuse passing results when the inputs are unchanged.

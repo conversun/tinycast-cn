@@ -1,3 +1,4 @@
+import DictationCore
 import Foundation
 
 /// Where each settings.json key lives; exhaustive, so a new key fails to build until it is bound.
@@ -170,7 +171,6 @@ enum SettingsFileSchema {
         case .calendarMenuBarHidesWhenEmpty: return bind(settings, \.calendarMenuBarHidesWhenEmpty)
         case .hideCurrentEvent: return bind(settings, \.hideCurrentEvent)
         case .calendarCommands: return launcher.commandsBinding(for: key, owner: .calendar)
-        case .extensionsShowInLauncher: return bind(settings, \.extensionsShowInLauncher)
         }
     }
 

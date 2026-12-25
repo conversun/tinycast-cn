@@ -5,8 +5,8 @@ import { Link } from "./ui/link";
 import { ThemeToggle } from "./ui/theme-toggle";
 
 const links = [
-  { label: "Docs", href: "/docs" },
-  { label: "Changelog", href: "/changelog" },
+  { label: "Docs", href: site.docs },
+  { label: "Changelog", href: site.changelog },
   { label: "GitHub", href: site.repo },
   { label: "Discord", href: site.community.discord },
   { label: "Support", href: site.support },

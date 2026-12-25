@@ -60,21 +60,14 @@ concurrency:
 
 jobs:
   release:
-    runs-on: macos-26
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
 
-      - name: Select Xcode 26
-        run: |
-          XCODE_CANDIDATES=(/Applications/Xcode_26*.app)
-          if [ ! -e "${XCODE_CANDIDATES[0]}" ]; then
-            echo "::error::No Xcode 26.x found on this runner."
-            exit 1
-          fi
-          XCODE_PATH="$(printf '%s\n' "${XCODE_CANDIDATES[@]}" | sort -V | tail -n1)"
-          echo "DEVELOPER_DIR=$XCODE_PATH/Contents/Developer" >> "$GITHUB_ENV"
+      - name: Select Xcode 27
+        run: ./Scripts/select-xcode.sh
 
       - name: Run tests
         # Ad-hoc signed: the release identity is imported only after the tests pass.
@@ -82,6 +75,7 @@ jobs:
           xcodebuild test -project Tinycast.xcodeproj -scheme Tinycast \
             -destination "platform=macOS,arch=$(uname -m)" \
             -derivedDataPath "$RUNNER_TEMP/TestDerivedData" \
+            -parallel-testing-enabled NO \
             CODE_SIGN_IDENTITY=- -quiet
 
       - name: Check Chinese localization
@@ -147,6 +141,8 @@ jobs:
       - name: Package and verify Universal updater ZIP
         id: updater_zip
         env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ inputs.prerelease }}
           VERSION: ${{ inputs.version }}
         run: |
           APP="$RUNNER_TEMP/DerivedData/Build/Products/Release/Tinycast.app"
@@ -157,12 +153,18 @@ jobs:
           ditto -x -k "$ZIP" "$SCRATCH"
           EXPANDED_APP="$SCRATCH/Tinycast.app"
           ./Scripts/verify-signature.sh "$EXPANDED_APP"
+          if [ "$PRERELEASE" = "false" ]; then
+            OLD_ZIP="Tinycast-CN-Universal-0.22.0-cn.1.zip"
+            gh release download v0.22.0-cn.1 --pattern "$OLD_ZIP" --dir "$SCRATCH"
+            ditto -x -k "$SCRATCH/$OLD_ZIP" "$SCRATCH/rollback"
+            export TEST_RUNNER_TINYCAST_TEST_ROLLBACK_APP="$SCRATCH/rollback/Tinycast.app"
+          fi
           RESULT="$RUNNER_TEMP/released-app-trust.xcresult"
           TEST_RUNNER_TINYCAST_TEST_RELEASED_APP="$EXPANDED_APP" xcodebuild test-without-building \
             -project Tinycast.xcodeproj -scheme Tinycast \
             -destination "platform=macOS,arch=$(uname -m)" \
             -derivedDataPath "$RUNNER_TEMP/TestDerivedData" -resultBundlePath "$RESULT" \
-            -only-testing:'TinycastTests/UpdatesTests/theReleasedAppIsTrustedOnlyByItsOwnCertificate()' \
+            -only-testing:'TinycastTests/UpdatesSuite/UpdatesTests/theReleasedAppIsTrustedOnlyByItsOwnCertificate()' \
             CODE_SIGN_IDENTITY=- -quiet
           # A skipped check exits 0, so require that the trust check actually ran and passed.
           PASSED="$(xcrun xcresulttool get test-results summary --path "$RESULT" | plutil -extract passedTests raw -)"

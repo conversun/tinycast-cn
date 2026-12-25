@@ -1,54 +1,37 @@
 import { DocsLayout } from "fumadocs-ui/layouts/docs";
 import type { ReactNode } from "react";
-import { DocsProvider } from "../../components/docs-provider";
-import {
-  DocsSidebarFooter,
-  DocsSidebarLinks,
-} from "../../components/docs-sidebar-links";
-import {
-  DocsSearchButton,
-  DocsSidebarButton,
-} from "../../components/docs-nav-buttons";
-import { GitHubLink, NavFrame, SupportLink } from "../../components/nav";
-import { Logo } from "../../components/ui/icon";
-import { site } from "../../data/site";
+import { DocsDrawerHeader } from "../../components/docs-sidebar";
+import { Footer } from "../../components/footer";
+import { NoSidebarTitle } from "../../components/docs-nav-buttons";
+import { DocsNav, Nav } from "../../components/nav";
 import { source } from "../../lib/source";
 
 export default function Layout({ children }: { children: ReactNode }) {
   return (
-    <DocsProvider>
+    <>
+      <Nav className="max-md:hidden" />
       <DocsLayout
         tree={source.pageTree}
-        // The grid centres itself inside `--fd-layout-width`, which on a wide
-        // screen leaves a dead margin to the left of the sidebar. Full width
-        // collapses that margin so the sidebar sits against the edge.
-        containerProps={{ style: { "--fd-layout-width": "100%" } as never }}
+        // Sidebar and TOC pad 16px inside; 24px gutters and 77rem put their content on the header's frame.
+        containerProps={{
+          className: "md:px-6",
+          style: { "--fd-layout-width": "77rem" } as never,
+        }}
+        slots={{ navTitle: NoSidebarTitle }}
         sidebar={{
-          banner: <DocsSidebarLinks />,
-          footer: <DocsSidebarFooter />,
+          collapsible: false,
+          // No rules and no card: the sidebar sits on the page itself.
+          className: "border-e-0 border-s-0 bg-fd-background",
+          banner: <DocsDrawerHeader />,
         }}
         themeSwitch={{ enabled: false }}
         nav={{
-          // Our own bar on phones, laid out like the site nav so nothing moves
-          // between pages.
-          component: (
-            <NavFrame className="[grid-area:header] md:hidden">
-              <SupportLink />
-              <GitHubLink />
-              <DocsSearchButton />
-              <DocsSidebarButton />
-            </NavFrame>
-          ),
-          title: (
-            <span className="flex items-center gap-1.5 font-rounded text-title font-semibold text-fg">
-              <Logo size={22} />
-              {site.name}
-            </span>
-          ),
+          component: <DocsNav className="[grid-area:header] md:hidden" />,
         }}
       >
         {children}
       </DocsLayout>
-    </DocsProvider>
+      <Footer />
+    </>
   );
 }

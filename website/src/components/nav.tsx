@@ -1,100 +1,74 @@
 import { HugeiconsIcon } from "@hugeicons/react";
-import { StarIcon } from "@hugeicons/core-free-icons";
-import type { ReactNode } from "react";
-import { nav, site } from "../data/site";
-import { cn } from "../lib/cn";
+import {
+  BookOpen01Icon,
+  HistoryIcon,
+  Route01Icon,
+  StarIcon,
+} from "@hugeicons/core-free-icons";
+import { site } from "../data/site";
 import { starCount } from "../lib/version";
 import { DocsSearchButton, DocsSidebarButton } from "./docs-nav-buttons";
-import { DocsSidebarLinks } from "./docs-sidebar-links";
-import { SiteMenuDrawer, SiteMenuProvider } from "./site-menu";
-import { DiscordLogo, GitHubLogo, SupportIcon } from "./ui/icon";
+import { SiteMenu } from "./site-menu";
+import { DiscordLogo, GitHubLogo } from "./ui/icon";
 import { iconButtonClass } from "./ui/icon-button";
 import { Link } from "./ui/link";
 import { SiteBrand } from "./ui/site-brand";
 import { StarCount } from "./ui/star-count";
 
-// One thin bar on a hairline, see-through over the hero and glass once the page
-// scrolls. Phones get the docs bar's search and drawer, so both bars match.
-export function Nav() {
+const navLinkClass =
+  "hidden h-8 items-center gap-1.5 rounded-full px-2.5 text-small text-fg-muted transition-colors hover:bg-tint/5 hover:text-fg md:flex";
+
+export function Nav({ className = "" }: { className?: string }) {
   return (
-    <SiteMenuProvider>
-      <NavFrame
-        sections={
-          <nav
-            aria-label="Sections"
-            className="hidden items-center gap-5 md:flex"
-          >
-            {nav.map((item) => (
-              <Link
-                key={item.label}
-                href={item.href}
-                className="text-small text-fg-muted transition-colors hover:text-fg"
-              >
-                {item.label}
-              </Link>
-            ))}
-          </nav>
-        }
-      >
-        <SupportLink />
-        <GitHubLink />
-        <DiscordLink className="max-md:hidden" />
-        <div className="flex items-center md:hidden">
-          <DocsSearchButton />
-          <DocsSidebarButton />
-        </div>
-      </NavFrame>
-      {/* Outside the header: its backdrop filter would pin a fixed drawer to the bar. */}
-      <SiteMenuDrawer banner={<DocsSidebarLinks />} />
-    </SiteMenuProvider>
+    <header
+      className={`header-veil sticky top-0 z-30 border-b border-border ${className}`}
+    >
+      <div className="mx-auto flex h-12 max-w-7xl items-center px-4 sm:px-10">
+        <SiteBrand />
+        <nav
+          aria-label="Main"
+          className="ml-auto flex items-center max-md:[&>a]:h-11 md:-mr-2 md:gap-0.5"
+        >
+          <Link href={site.docs} className={navLinkClass}>
+            <HugeiconsIcon icon={BookOpen01Icon} size={18} aria-hidden="true" />
+            Docs
+          </Link>
+          <Link href={site.roadmap} className={navLinkClass}>
+            <HugeiconsIcon icon={Route01Icon} size={18} aria-hidden="true" />
+            Roadmap
+          </Link>
+          <Link href={site.changelog} className={navLinkClass}>
+            <HugeiconsIcon icon={HistoryIcon} size={18} aria-hidden="true" />
+            Changelog
+          </Link>
+          <GitHubLink />
+          <DiscordLink className="max-md:hidden" />
+        </nav>
+        <SiteMenu />
+      </div>
+    </header>
   );
 }
 
-// The docs header renders this same frame, so the bar holds still between pages.
-// z-30 keeps it under the search dialog and the menu drawer.
-export function NavFrame({
-  className,
-  sections,
-  children,
-}: {
-  className?: string;
-  sections?: ReactNode;
-  children: ReactNode;
-}) {
+// The docs' phone bar: the site bar's layout, set inside the Fumadocs layout to open its drawer.
+export function DocsNav({ className = "" }: { className?: string }) {
   return (
     <header
-      className={cn(
-        "header-veil sticky top-0 z-30 border-b border-border",
-        className,
-      )}
+      className={`header-veil sticky top-0 z-30 border-b border-border ${className}`}
     >
-      <div className="mx-auto flex h-12 max-w-7xl items-center gap-3 px-4 sm:gap-6 sm:px-10">
+      <div className="flex h-12 items-center px-4 sm:px-10">
         <SiteBrand />
-        {sections}
-        {/* Pulls the last icon's inner padding out, so the edges match the logo's. */}
-        <div className="-mr-2 ml-auto flex items-center md:gap-0.5">
-          {children}
+        <div className="ml-auto flex items-center max-md:[&>a]:h-11">
+          <GitHubLink />
+          <DocsSearchButton />
+          <DocsSidebarButton />
         </div>
       </div>
     </header>
   );
 }
 
-export function SupportLink() {
-  return (
-    <Link
-      href={site.support}
-      aria-label="Support Tinycast"
-      title="Support Tinycast"
-      className="flex h-8 items-center gap-1.5 rounded-full px-2 text-small text-fg-muted transition-colors hover:bg-tint/5 hover:text-fg sm:px-2.5"
-    >
-      <SupportIcon size={18} className="text-violet-bright" />
-      <span className="hidden sm:inline">Support</span>
-    </Link>
-  );
-}
-
-export async function GitHubLink() {
+async function GitHubLink() {
   const stars = await starCount();
 
   return (
@@ -102,18 +76,18 @@ export async function GitHubLink() {
       href={site.repo}
       target="_blank"
       rel="noreferrer"
-      aria-label={stars ? undefined : "View source on GitHub"}
+      aria-label="View source on GitHub"
       title="View source on GitHub"
       className={
         stars
-          ? "flex h-8 items-center justify-center gap-1 rounded-full px-2 text-fg-muted transition-colors hover:bg-tint/5 hover:text-fg sm:gap-1.5 sm:px-2.5"
+          ? "flex h-8 items-center justify-center gap-1 rounded-full px-2 text-fg-muted transition-colors hover:bg-tint/5 hover:text-fg max-[22rem]:px-1 sm:gap-1.5 sm:px-2.5"
           : iconButtonClass
       }
     >
       <GitHubLogo size={18} />
       {stars && (
-        <span className="inline-flex items-center gap-1 font-mono text-caption">
-          <HugeiconsIcon icon={StarIcon} size={12} aria-hidden="true" />
+        <span className="inline-flex items-center gap-1 font-mono text-label">
+          <HugeiconsIcon icon={StarIcon} size={14} aria-hidden="true" />
           <StarCount initial={stars} />
         </span>
       )}
@@ -121,7 +95,7 @@ export async function GitHubLink() {
   );
 }
 
-export function DiscordLink({ className }: { className?: string }) {
+function DiscordLink({ className = "" }: { className?: string }) {
   return (
     <a
       href={site.community.discord}
@@ -129,7 +103,7 @@ export function DiscordLink({ className }: { className?: string }) {
       rel="noreferrer"
       aria-label="Join the Discord"
       title="Join the Discord"
-      className={cn(iconButtonClass, className)}
+      className={`${iconButtonClass} ${className}`}
     >
       <DiscordLogo size={18} />
     </a>

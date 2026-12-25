@@ -67,11 +67,9 @@ Hiding schedules Pop to Root Search, and `PaletteWindowController.popToRoot` is 
 palette returns to the launcher _and_ chat starts a new conversation, at once or after
 `popToRootTimeout`, unless a re-summon inside that window consumes the pending reset first. An
 unfinished chat is a thing being done, exactly like a typed query, so the screen and the conversation
-are reset together rather than the screen alone. A reply still streaming is one exception: it was
+are reset together rather than the screen alone. A reply still streaming is the exception: it was
 asked for, and resetting would throw the answer away. Nothing is lost either way: a conversation is
-written to Chat History, and the AI Chat window's sidebar, as soon as it has a message. The other is
-an extension's browser sign-in: while `ExtensionManager.isSigningIn`, hiding schedules no reset and a
-re-summon counts as preserved, because a reset would stop the command and cancel its sign-in.
+written to Chat History, and the AI Chat window's sidebar, as soon as it has a message.
 
 Each `PaletteMode` maps to one type conforming to `PaletteScreen`, and the protocol is what keeps the
 selection invariant honest: a screen exposes `rows` as its single source of visible order, and the
@@ -107,14 +105,24 @@ its pins and [Search Quicklinks](quicklinks.md) lands on the row a prompt names.
 | `.snippets`            | `SnippetsScreen`            | `SnippetsList` + preview (see [snippets.md](snippets.md#search-snippets))                                |
 | `.snippetEditor`       | `SnippetEditorScreen`       | `SnippetEditorView` (see [snippets.md](snippets.md#launcher-editor))                                     |
 | `.dictionary`          | `DictionaryScreen`          | `DictionaryEntryView` (see [dictionary.md](dictionary.md))                                               |
-| `.extensionCommand`    | `ExtensionCommandScreen`    | `ExtensionCommandView` (see [extensions.md](extensions.md))                                              |
+| `.extensionCommand`    | `ExtensionScreen`           | `ExtensionScreenView` (see [launcher.md](launcher.md#extension-commands))                                |
 
 **Tab rings the three surfaces a reader opens directly: launcher → AI chat → clipboard → launcher**,
-unless the screen claims it through `tab(at:backwards:)` (native editors and extension forms walk
-their own fields), or the selected row declares arguments, in which case it walks those fields first (see
+unless the screen claims it through `tab(at:backwards:)` (native editors and an extension's Form walk
+their own fields), or
+the selected row declares arguments, in which case it walks those fields first (see
 below); every other mode stays off the ring, and is reached by a command or a global hotkey, with
 Uninstall only from a launcher app's Actions menu, scoped to that app. Chat is skipped whole when
 `aiEnabled` is off, which leaves the launcher ↔ clipboard flip the ring replaced.
+
+**`PaletteState.showsForm` says a form owns the keyboard.** A native editor is a mode of its own, but an
+extension draws a List and a Form inside one mode, so `ExtensionCoordinator` sets `showsExtensionForm`
+whenever the tree becomes a Form or stops being one.
+
+Extension forms place each field title above its control. The grid uses two columns by default
+and accepts an author’s request for up to four. It wraps in declaration order and narrows to
+fit the available space. Separators span the full width. Field IDs keep the draft and keyboard
+focus attached to their controls as the grid changes.
 
 ### Navigation
 
@@ -127,8 +135,9 @@ it, while the Clipboard History hotkey does not. **The launcher is the exception
 root**: ⌘Space over an open clipboard opens the root search with nothing behind it, rather than
 stacking the launcher over the screen it replaced. Nothing per-feature encodes this.
 
-`PaletteState` holds the screens below `mode` as `[PaletteFrame]` (mode, query and selection, enough
-that returning looks like never having left) and offers four motions over it:
+`PaletteState` holds the screens below `mode` as `[PaletteFrame]`. Each frame saves the mode, query
+and selection. Launching an entry also saves its row ID because recording the visit can reorder
+search results and suggestions.
 
 | Motion                     | Meaning                                                                    |
 | -------------------------- | -------------------------------------------------------------------------- |
@@ -138,10 +147,16 @@ that returning looks like never having left) and offers four motions over it:
 | `pushCarryingQuery(mode:)` | the same step, with the query and row kept: Tab's hop into the ring        |
 | `pop()`                    | restore the screen underneath; `false` when this one is the root           |
 
-`pop()` bumps `followToken` rather than `resetToken`: the reset token exists to land a list afresh,
-which would throw away the very selection being restored. The native editors opt into
-`pop(preservingSelection: true)` so `restoredSelection` also carries that row through the mode and query
-observers. Clipboard edits call `preserveSelection()` after clearing a query or type filter that hides
+An extension action can finish its command with the palette still open. `returnToLauncher(clearQuery:)`
+prepares a fresh root and can restore the last launcher frame's query with the caret at the end.
+It leaves the window and its close timer alone.
+
+`pop()` bumps `followToken` so the list follows the restored selection. On a return to the launcher,
+the palette finds the saved ID in the current rows. If the entry disappeared, the launcher uses
+its usual starting row. A fallback keeps its index, so backing out of Define Word keeps it
+selected below the calculator card. Native editors also
+preserve the row in their browsers with `pop(preservingSelection: true)`.
+Clipboard edits call `preserveSelection()` after clearing a query or type filter that hides
 the edited row, so both observers keep that row selected. Typing a new query, changing the clipboard
 filter or opening a fresh screen clears it. Other filters keep their screen's own landing row.
 
@@ -151,8 +166,7 @@ Closing a menu releases its hosted actions after the exit animation, while reusi
 Scrolling a native form dismisses its menu before the control's anchor moves.
 
 **Escape clears a non-empty query before it leaves the screen**, so one press clears and the next
-leaves: an extension screen exits itself first (it keeps a stack the palette cannot see), then a
-pushed screen pops, and a root hides the palette. A focused inline argument field is a rung above the
+leaves: a pushed screen pops, and a root hides the palette. A focused inline argument field is a rung above the
 query, so Escape hands focus back to the search field first; the query that found the command is
 still there to be cleared by the next press. A bare backspace in an empty field takes the same step
 **but never closes**: on a root screen summoned by its own hotkey it falls to the root search, which
@@ -192,11 +206,11 @@ a third screen; ringing round forever therefore never grows the stack past two.
 
 ### Inline row arguments
 
-A selected row can declare arguments, and they are typed **in the header, beside the search field**,
-not on a screen of their own. Three features answer this way, each owning its own strip: an extension
-command through `ExtensionArgumentsAccessory`, a quicklink through `QuicklinkArgumentsAccessory`, a
-custom command through `CustomCommandArgumentsAccessory`. The last two draw the same fields,
-`DesignSystem/InlineArgumentFields`; an extension draws its own. The palette knows none of them: `PaletteScreen.headerAccessory(at:focus:)` hands back a `PaletteHeaderAccessory`:
+A selected row can declare arguments in the header beside the search field. Quicklinks, custom
+commands and extension commands provide their own strips through their respective
+`QuicklinkArgumentsAccessory`, `CustomCommandArgumentsAccessory` and `ExtensionArgumentsAccessory`.
+All three draw `DesignSystem/InlineArgumentFields`. The palette gets its inputs from
+`PaletteScreen.headerAccessory(at:focus:)`, which returns a `PaletteHeaderAccessory` with
 a width, the field names in Tab order, the first field still owed a value, a menu for a field that is
 chosen rather than typed, and an opaque view. That costs the header its one simple rule, so it holds
 these invariants:
@@ -223,20 +237,18 @@ these invariants:
   from one local value.
 - Returning focus this way leaves the query selected, because AppKit selects the whole string as the
   field editor comes back; here that is the wanted reset rather than the hazard it is under ↵.
-- A field declaring `options=` is **chosen, not typed**: it hands back a `PopoverMenuContent` and the
-  palette opens it as `OpenMenu.argumentOptions`, the same window every other menu uses. There is no
-  second dropdown control to keep in step, which is the whole reason the accessory vends a menu rather
-  than a view of its own.
+- A choice field supplies the same `PopoverMenuContent` as the palette's other menus. Closing
+  `OpenMenu.argumentOptions` returns keyboard focus to the field that opened it. Tab continues
+  from that field. Space opens the choices. Return and keypad Enter open the choices when the
+  field is empty and submit when it has a value.
 
-The typed values live on `PaletteState.commandArguments`, keyed by
-`PaletteState.argumentKey(entryID, field)` (the argument's name, or a custom command's positional
-`$1`–`$3`) and are cleared with the rest of the screen.
-`PaletteState.pendingArgumentEntryID` is how a _shortcut_ reaches them: a quicklink opened with values
-still missing shows its own screen and names the row, and the header focuses that row's first empty
-field instead of the search field. On first mount the view handles the pending request after landing;
-later requests wait a turn for the show's navigation to settle. A custom command has no screen of
-its own, so it also sets `argumentEntryID`, which lists that row alone in root search while the query
-is its name. Both are set **after** `showPalette`, since `prepare` clears them.
+Quicklinks and custom commands keep typed values in `PaletteState.commandArguments`, indexed by
+`PaletteState.argumentKey(entryID, field)`. Extension arguments use a draft for one command.
+Submitting it, changing the query or closing the palette clears the draft.
+
+`PaletteState.pendingArgumentEntryID` lets shortcuts focus the first missing field. A quicklink
+shows its own screen. Custom and extension commands set `argumentEntryID` to put the command
+alone in root search. Both writes follow `showPalette` because `prepare` clears them.
 
 With an empty query, the optional [widget row](widgets.md) precedes the
 [meeting join card](calendar.md). A typed query can instead lead with a
@@ -282,7 +294,7 @@ At expanded launcher root, Escape clears both the query and `forceExpanded`, so 
 to the bar whether typing or ↓ expanded it, since the bar is compact's resting state; another closes.
 Menus and argument fields still take precedence, and sub-screen navigation keeps its own behavior.
 A summon clears `forceExpanded` whenever the field is empty, so a launcher Pop to Root Search
-restores still opens as the bar; a kept query, screen or extension restores expanded as before.
+restores still opens as the bar; a kept query or screen restores expanded as before.
 
 The glass is a background of the header, not a wrapper around it: the field keeps its one structural
 position, and a container never paints its merged glass over the row. While compact the row is
@@ -397,44 +409,34 @@ rows land in the half-open interval `(minY, maxY]`: the topmost row is exactly `
 excludes, while that same value is the `minY` of the display stacked above. `contains` would therefore
 hand a pointer parked at the top of one display to its neighbour. `NSMouseInRect` exists for this.
 
-## The placeholder is Tinycast's, not the field's
+## Search field layout
 
-The search field is a SwiftUI `TextField` with **no `prompt`**; `RootPaletteView` draws the
-placeholder itself as a leading-aligned background `Text`.
+`PaletteSearchField` hosts a borderless `NSTextField`. At the default font size the empty field
+can ask for 23pt while its editor needs 24pt. When the window hands the editor to an inline
+argument and back, the same text can land one point lower. `sizeThatFits` reserves one full
+line from the search font's metrics, so SwiftUI centres the field at the same height throughout.
+`PaletteSearchFieldTests` compares rendered glyphs across that handoff at every interface size.
 
-AppKit gives an `NSTextField` a field editor one point taller than the field (measured: a 24pt editor
-in a 23pt field), and a `prompt` is rendered by whichever of the cell and the editor currently owns
-the text. The same placeholder glyphs therefore sit **one point higher** once the field takes the
-panel's shared field editor. That editor is created lazily and then cached on the window for its
-lifetime, so the step was only ever visible on the first summon after launch, and only where the eye
-could track it, when the outgoing and incoming placeholders share a leading word.
-
-Drawing it in SwiftUI pins it to the layout instead: measured ink is identical in both focus states,
-against a two-backing-pixel step for the real prompt. It is a **background**, not an overlay, so the
-caret still draws over it, and it carries `allowsHitTesting(false)` so clicking the placeholder still
-lands the caret. `PaletteMode.placeholder` is still the one source of the strings; the field takes an
-explicit `accessibilityLabel` because the prompt used to supply it.
-
-A bare Backspace reaches the input method first while it has marked text, even on a sub-screen where
-an actually empty field would otherwise back out.
-
-This is the same class of bug as the freeze below; both come from the cell/field-editor swap.
+`RootPaletteView` keeps focus on the same field as the screen changes. AppKit can keep the old
+placeholder in a focused editor, so SwiftUI draws the current prompt as a leading background
+using the same font. The background lets clicks reach the field and the caret draw over it.
+The field uses the prompt as its accessibility label, falling back to the screen’s placeholder
+when an argument strip leaves no room for a visible prompt.
 
 ### IME composition
 
-A hand-drawn placeholder has one cost the real prompt does not. An IME composes into the field
-editor's own storage, so the bound `query` stays empty for the whole romanisation and the placeholder
-would sit under the in-flight pinyin. `PalettePanel` publishes the editor's `hasMarkedText()` as
-`PaletteState.isComposing`, and the placeholder is gated on `query.isEmpty && !isComposing`.
+An IME can have marked text in the editor while the bound query is still empty. The search field
+leaves that text with the editor until commit and hides the prompt during composition.
+`PalettePanel` publishes `hasMarkedText()` as `PaletteState.isComposing` for the prompt,
+keyboard routing and the empty-field drag handle.
 
-The same empty `query` would read as "nothing left to delete" to the bare-backspace step back, so
-`PalettePanel.sendEvent` asks the editor's `hasMarkedText()` itself and lets Backspace through to the
-IME while a composition is in flight. That covers every screen, an extension's search field included.
+A bare Backspace must also reach the IME while the query is empty. `PalettePanel.sendEvent`
+checks the editor directly before treating it as a step back.
 
 The palette's arrow, ⇥ and esc handlers return `.ignored` while `isComposing` holds, so the IME
 pages, expands and cancels its candidate window with them. An open menu still claims them first.
 
-The observation follows first responder, since SwiftUI hands the window's one field editor to
+The observation follows first responder, since AppKit hands the window's one field editor to
 whichever field holds focus, and it watches `NSTextView.didChangeSelectionNotification`. Measured,
 that is the **only** notification a marked-text change posts: `NSText.didChangeNotification` fires on
 the commit alone, which is the whole composition too late.
@@ -444,45 +446,20 @@ well as `makeFirstResponder`: a key transition can commit or drop marked text wi
 anything, and a re-summon inside the Pop to Root window skips `prepare(mode:)` and never moves first
 responder, so neither of the other two paths would fire.
 
-## The panel settles the pointer itself
+## Text cursor
 
-`PalettePanel.applyCursorPolicy` sets the cursor after every mouse event: the I-beam inside editable
-text controls or the search field's frame, the arrow elsewhere. Without it the pointer sticks over the
-whole window and flickers along the field's edge: the two AppKit mechanisms that claim a cursor here
-disagree, and neither yields.
+AppKit tracks the I-beam over the field editor's visible rectangle. This can extend beyond
+a borderless field, leaving the I-beam over a drag handle or the results after the pointer
+leaves the field. `PaletteSearchField`, `FormTextInput` and `FormTextArea` use `clipsToBounds`.
+SwiftUI clips the inline arguments, menu search and secure extension form inputs before adding
+padding. Search and inline arguments also use `pointerStyle(.horizontalText)` so each still
+shows the I-beam while the other has focus. The pointer style stays inside the field, leaving
+the surrounding drag handles and the hidden search area on forms free to use the arrow.
 
-- SwiftUI's `HostingClipView` claims the **arrow** across the entire window as a _cursor rect_.
-- The field editor claims the **I-beam** from its own _tracking area_.
-
-Both fire on the same crossings, so the cursor alternates while the pointer is over the field, and the
-last claim simply stays put once it leaves; nothing re-evaluates a cursor rect until the pointer
-crosses one, and the arrow rect spans the window, so leaving the field crosses nothing.
-
-Two measured details the policy depends on:
-
-- **The field publishes its own frame.** `RootPaletteView` reports it into `PaletteState.searchFieldFrame`
-  via `onGeometryChange`, and the panel does a containment test against that. Hit-testing for the field
-  instead does not work: SwiftUI rebuilds it as it re-renders, and a hit test taken mid-rebuild misses
-  it and reads as _the pointer left the field_. The frame only moves on layout, so it never lies.
-  It arrives top-left-down and is flipped into AppKit's bottom-left-up window space.
-- **The rect is outset by 2pt.** AppKit's field editor is a point taller than the field it serves (the
-  same measurement the placeholder section above rests on), so its I-beam overhangs the published
-  frame. Without the slack that 1pt band is a disagreement, and it flickers.
-
-The policy runs after `super.sendEvent`, so it has the last word, and it writes only when the cursor
-actually differs. It must stay **symmetric**: an earlier version left the field alone and only forced
-the arrow outside it, and AppKit's own alternation over the field came straight back.
-
-All editable text controls use this same cursor policy, including extension fields. It checks visible
-native control bounds, since SwiftUI's hit-test can return a hosting view instead of its text field.
-Hidden or clipped controls cannot claim the cursor. The search rectangle remains the stable fallback.
-`FormTextInput` uses an `NSTextField` and its native placeholder; `FormTextArea` uses a growing
-TextKit 2 `NSTextView`.
-Both clip to their own bounds so AppKit's visible-rect tracking area stays inside the field.
-Without this, the unclipped form scroll view makes each text view track the entire window, and their
-cursor claims overlap even in the gaps between fields. The page itself keeps its edge dissolve.
-Each editor session mounts fresh controls; textarea undo stays local and includes placeholder inserts.
-The textarea routes undo/redo to its own manager, as the Notes editor does in a non-activating panel.
+`FormTextInput` uses a native placeholder. `FormTextArea` uses a growing TextKit 2 text view.
+The page keeps its edge dissolve. Each editor session mounts fresh controls, and text area
+undo stays local and includes placeholder inserts. The text area routes undo and redo to its
+own manager, as the Notes editor does in a non-activating panel.
 
 ## One menu at a time
 
@@ -499,16 +476,23 @@ Input menus keep a dedicated 200pt minimum width and expand to fit wider control
 gain 20pt without changing other menus; each dropdown's chevron follows the open menu's control frame.
 `menuContent` resolves the open case to one `PaletteMenuContent` (a row count, a row action
 and a view built on demand), so ↑/↓, plain ↵, Esc and the click-away catcher serve every menu without
-knowing which is up. A screen supplies its rows as a `PopoverMenuContent` through `actions(at:)` and
-the default `menuContent` wraps them; a screen whose rows the palette's menu can't express overrides
-`menuContent` and hands over its own view instead; `ExtensionCommandScreen` is the only one, for
-both its ⌘K panel and its search-bar dropdown, and the reason the seam exists (see
-[extensions.md](extensions.md)). The view is a closure because `moveMenu` resolves the open menu on
+knowing which is up. A screen supplies its rows as a `PopoverMenuContent` through `actions(at:)`,
+and `menuContent` wraps them. The view is a closure because `moveMenu` resolves the open menu on
 every arrow key and needs the row count alone. Every open path goes through `open(_:highlighting:)`
 and states where the highlight starts: the first row, except the pop-up-shaped menus (the type
-filter, the dictionary selector, the AI model and effort menus, an extension's search-bar dropdown),
-which open on the choice
+filter, the dictionary selector, the AI model and effort menus), which open on the choice
 they already hold.
+
+An extension's action menu keeps its sections, disabled rows and destructive tint. Right or Return
+on a submenu opens that level in the same window. Left or the Back control returns to its parent.
+Escape clears a search before going back. Search applies to the open level. When a render changes
+the actions, the palette resolves the submenu path against the current tree.
+
+Direct extension shortcuts use a printable ASCII key with Command or Control. The palette keeps
+navigation, app and text-editing chords. With Shift held, the shifted character can also name a
+shortcut. A shortcut on the base key takes precedence when both are available. The first enabled
+action with an available chord shows it in the Actions menu and can run from the selected row or its
+current preview.
 
 **The palette window consumes a click-away press through its release.** While a menu is open,
 `PalettePanel` dismisses it on either mouse button's press and consumes the matching drag and release
@@ -561,12 +545,10 @@ The panel is a second SwiftUI hierarchy, so it observes nothing of `RootPaletteV
 `paletteEnvironment` injects the same stores into both hierarchies so they cannot drift.
 `WindowReader` reports the palette's `NSWindow`, which the menu's frame is placed against.
 
-`PaletteMenuContent` may supply its own host-layer clip path. `MenuPanel` is an `AnimatedPanel` on
+`MenuPanel` is an `AnimatedPanel` on
 `.documentWindow`, so every menu opens and closes with AppKit's native window animation (none while
 **Show animations** is off) and has no motion of its own. The close animation keeps drawing the panel after
-`orderOut`, so the controller releases the hosted tree from `orderOutAnimated`, once it is off screen. AppKit refreshes the shadow after layout and display. Each extension menu supplies its
-own clip path; the controller applies it as an opaque value and never reconstructs extension
-geometry.
+`orderOut`, so the controller releases the hosted tree from `orderOutAnimated`, once it is off screen. AppKit refreshes the shadow after layout and display.
 
 ## Menu-open input freeze
 
@@ -581,12 +563,10 @@ caret, mouse selection and standard editing commands.
   clipboard commands to AppKit.
 - The palette window delegate ignores this intentional key transfer. Losing key status to anything
   else still dismisses the palette, and closing the child restores key status before it orders out.
-- The caret is hidden by clearing SwiftUI's **own** live field editor's `insertionPointColor`. SwiftUI
-  force-casts its field editor to a private subclass, so vending a custom one crashes. The searchable
-  menu draws no caret of its own; AppKit draws the caret in its field editor.
-- SwiftUI resolves `tint` into a fixed caret colour on focus and never refreshes it, and the search
-  field keeps focus across hide and show. `PalettePanel.makeFirstResponder` re-colours the editor with
-  the dynamic `textPrimary`, so the caret follows a Light/Dark switch.
+- The panel clears the active field editor's `insertionPointColor` while the menu owns the keyboard.
+  The menu uses its own window's field editor for the caret.
+- `PalettePanel.makeFirstResponder` sets the editor's colour to the dynamic `textPrimary` so a
+  Light/Dark switch also reaches a field that kept focus across hide and show.
 
 ## ↵ never commits the search field
 
@@ -594,17 +574,15 @@ Plain ↵ is claimed by `RootPaletteView`'s own `onKeyPress` whenever the search
 `activateSelection` runs from there; the field carries no `onSubmit`. Letting the field submit ends
 editing, and AppKit tears the field editor down and selects the whole string when focus returns, so a
 screen opened with a carried query (the Search Files fallback) came up with that query selected. An
-IME's composition and any other focused field (the inline argument fields, an extension form) are
+IME's composition and any other focused field (the inline argument fields) are
 left alone: the handler returns `.ignored` for them, and their own `onSubmit` still commits.
 
 ## The query is one line
 
-A paste, a drop or ⌥↵ can put line breaks into the search field, which then wraps its text out of
-view. `PaletteState.collapseQueryLineBreaks()` joins the lines with a space and drops breaks at
-either end. It runs from `RootPaletteView`'s `onChange(of: vm.query)`, which returns early so the
-filtering runs once, on the rewritten query. It cannot live in `query`'s setter: measured, SwiftUI's
-field editor keeps the text it just set and ignores a rewrite made inside that same set. The rewrite
-moves the caret to the end, which only differs from a normal paste when pasting mid-query.
+The field scrolls horizontally. `PaletteState.collapseQueryLineBreaks()` joins pasted or dropped
+lines with one space and drops breaks at either end. The field preserves those breaks until the
+palette can handle them, because AppKit's `usesSingleLineMode` replaces each separator separately.
+`RootPaletteView` runs the cleanup before filtering and returns early if it rewrites the query.
 
 ## Chords `onKeyPress` never sees
 

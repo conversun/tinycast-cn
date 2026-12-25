@@ -4,11 +4,12 @@ import { useSidebar } from "fumadocs-ui/components/sidebar/base";
 import { useSearchContext } from "fumadocs-ui/contexts/search";
 import { HugeiconsIcon, type HugeiconsIconProps } from "@hugeicons/react";
 import {
+  Menu09Icon,
   Search01Icon,
   SidebarLeft01Icon,
   SidebarRight01Icon,
 } from "@hugeicons/core-free-icons";
-import { iconButtonClass } from "./ui/icon-button";
+import { barMenuButtonClass, barSearchButtonClass } from "./ui/icon-button";
 
 export function DocsSearchButton() {
   const { enabled, setOpenSearch } = useSearchContext();
@@ -18,11 +19,11 @@ export function DocsSearchButton() {
     <button
       type="button"
       onClick={() => setOpenSearch(true)}
-      aria-label="Search the docs"
-      title="Search the docs"
-      className={iconButtonClass}
+      aria-label="Search docs"
+      aria-haspopup="dialog"
+      className={barSearchButtonClass}
     >
-      <HugeiconsIcon icon={Search01Icon} size={18} />
+      <HugeiconsIcon icon={Search01Icon} size={18} aria-hidden="true" />
     </button>
   );
 }
@@ -42,6 +43,11 @@ export function DocsSidebarCollapseIcon(
   );
 }
 
+// The site header carries the logo above the docs, so the sidebar shows none.
+export function NoSidebarTitle() {
+  return null;
+}
+
 export function DocsSidebarButton() {
   const { open, setOpen } = useSidebar();
 
@@ -52,11 +58,13 @@ export function DocsSidebarButton() {
       aria-label={open ? "Close the menu" : "Open the menu"}
       aria-expanded={open}
       aria-controls="nd-sidebar-mobile"
-      className={iconButtonClass}
+      className={barMenuButtonClass}
     >
       <HugeiconsIcon
-        icon={open ? SidebarRight01Icon : SidebarLeft01Icon}
-        size={18}
+        icon={Menu09Icon}
+        size={24}
+        strokeWidth={1.8}
+        aria-hidden="true"
       />
     </button>
   );

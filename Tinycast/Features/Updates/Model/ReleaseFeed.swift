@@ -13,6 +13,10 @@ struct AvailableRelease: Codable, Hashable, Sendable {
 enum ReleaseFeed {
     static let repository = "conversun/tinycast-cn"
 
+    static func archiveName(for version: AppVersion) -> String {
+        "Tinycast-CN-Universal-\(version).zip"
+    }
+
     /// The newest release this channel accepts, ignoring drafts and anything without a usable zip.
     static func newest(from data: Data, channel: ReleaseChannel) -> AvailableRelease? {
         guard let entries = try? JSONDecoder().decode([Entry].self, from: data) else { return nil }
@@ -35,7 +39,7 @@ enum ReleaseFeed {
             // A tag disagreeing with the prerelease flag is a mis-published release, not an update.
             version.isPrerelease == entry.prerelease
         else { return nil }
-        let archive = "Tinycast-CN-Universal-\(version).zip"
+        let archive = archiveName(for: version)
         guard let asset = entry.assets.first(where: { $0.name == archive }) else { return nil }
         return AvailableRelease(
             version: version,

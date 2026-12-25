@@ -17,8 +17,6 @@ concurrency is required. Prefer the latest Swift patterns and modern Apple APIs,
 Verify API and language-feature availability against the SDK and compiler used by the build and CI.
 Use direct availability checks where macOS 27+ APIs require them to preserve macOS 26 support. Do not
 introduce compatibility layers, legacy workarounds, support below macOS 26 or speculative fallbacks.
-Migration code lives only in `Migrations/` and is deleted after one stable release; see
-[migrations.md](migrations.md).
 
 In practice that means Observation and never `ObservableObject` or `@Published`; `SMAppService` and
 never an `LSSharedFileList` shim. Adopt successors directly and delete obsolete call sites rather
@@ -46,11 +44,12 @@ setting runs only when the user asks and can be reversed: Bluetooth power, the H
 
 Full detail in [architecture.md](architecture.md); the rules a new feature has to satisfy:
 
-- **One folder per feature** under `Tinycast/Features/<Name>/`, holding everything that feature owns:
-  its model, its services, its views and its own Settings panes.
-- A larger feature splits into `Model/` (pure), `Service/` (effects), `UI/` (views and the feature's
-  coordinator) and `Settings/` (its panes). A small one stays flat. Split when the flat folder stops being
-  scannable, not on principle.
+- **One folder per feature** under `Tinycast/Features/<Name>/`. Keep small features flat and group
+  larger ones by function, such as `AI/Chat/` and `AI/PlanUsage/`. Within a feature, use `Model/`
+  for decisions, `Service/` for effects, `UI/` for views and coordinators, and `Settings/` for panes
+  when these divisions help navigation.
+- A component that can build and run its tests independently can live under `Packages/`. Keep the
+  public API limited to what callers use. The app owns the UI, lifecycle and system access.
 - **`Model/` may not import AppKit or SwiftUI.** Everything from the environment is injected: the clock,
   the filesystem, the home directory, the rates table. This is the enforced rule below.
 - New long-lived state belongs on `AppCore`, wired in `load()` or `start()`. Do not create a second
@@ -83,6 +82,7 @@ fit the table.
 | `Monitor`     | Watches an external stream and reports changes; owns no policy                |
 | `Scanner`     | Reads the filesystem or system state to produce candidates                    |
 | `Runner`      | Performs one effectful operation on request                                   |
+| `Scheduler`   | Repeats work on a timer whose tolerance lets macOS coalesce the wake          |
 | `Launcher`    | An `NSWorkspace.open` wrapper specifically                                    |
 | `Center`      | The Carbon registration layer specifically                                    |
 | `Access`      | One surface's raw platform reads, shared so its walkers cannot disagree       |
@@ -94,18 +94,14 @@ fit the table.
 | `Lexer`       | Splits text into classified token ranges in one pass; never rejects input     |
 | `Policy`      | A pure decision: no state, no effects                                         |
 | `Remapper`    | Keeps one HID key mapping on every matching device, including later arrivals  |
-| `Migration`   | Repairs state an older release left behind; deleted after one stable release  |
 | `Lock`        | Holds a cross-process exclusive claim that the kernel frees on exit           |
 | `Link`        | One process's typed line to another of this app's processes                   |
 | `Mirror`      | Keeps two processes' copies of shared state in step                           |
-| `Library`     | Another process's collection, read locally and changed through its owner      |
 
-`Manager` is the one worth thinking twice about. It means _lifecycle plus policy_, which is a lot for one
-type, so there are only three: `ClipboardManager` (polls, and owns the capture policy and the
-paste-side handshake), `HotKeyManager` (persists bindings, and drives Carbon registration and
-double-tap dispatch) and `HyperKeyManager` (drives the tap, the remap and their pauses, and owns the
-conflict and Secure Input policy). Another is fine if it genuinely owns both halves, but check first
-whether `Store`, `Monitor` or `Coordinator` describes it better, because usually one of them does.
+Use `Manager` for a type that owns both lifecycle and policy. For example, `ClipboardManager` owns
+polling, capture policy and the paste handshake. `HotKeyManager` persists bindings and drives Carbon
+registration and double-tap dispatch. Check whether `Store`, `Monitor` or `Coordinator` describes
+the responsibility more precisely.
 
 `Registry` and `ViewModel` are retired: a static table is a `Catalog`, shared app state is a `State`.
 SwiftUI-layer names (`View`, `Screen`, `Card`, `Row`, `Sheet`) are a separate vocabulary and are not
@@ -141,8 +137,8 @@ Match the surrounding code. Beyond that:
 
 Swift 6 language mode: data-race violations are hard errors, and that is the design, not an obstacle.
 
-- **`@MainActor` is the default.** Almost everything has UI coupling or identity; assume main actor
-  unless there is a reason.
+- **Use `@MainActor` for UI and app state.** Declare isolation explicitly when Swift cannot infer it.
+  The project and package manifests leave the compiler's default isolation unchanged.
 - Heavy or IO-bound work goes off-main explicitly. Prefer `@concurrent` async functions when work must
   leave the caller's actor; use `Task.detached` when an independent task is needed. `async` or
   `nonisolated` alone does not guarantee off-main execution; check the actual isolation and compiler
@@ -161,7 +157,7 @@ Swift 6 language mode: data-race violations are hard errors, and that is the des
   without leaving a waiter suspended, resuming twice or leaking owned producer work.
 - Block observers go through the RAII `NotificationToken` (`Platform/NotificationToken.swift`), not a
   bare `addObserver` plus removal in `deinit`.
-- A child process is started with `runObservingExit()` (`Platform/ProcessExit.swift`) and awaited
+- A child process is started with `runObservingExit()` (`Platform/Processes/ProcessExit.swift`) and awaited
   through the `ProcessExit` it returns, never `waitUntilExit()`: that spins the calling thread's run
   loop, which on a GCD thread can miss the exit and block forever.
 - Use `[weak self]` where a closure or task would form a cycle or retain its owner beyond the intended
@@ -194,10 +190,9 @@ Use `@Observable` for UI state rather than `ObservableObject` or `@Published`:
 
 ## Performance and memory
 
-Budgets, not aspirations:
-
-- **Resident memory under 100 MB, always.** No feature is worth going over. Memory returns to baseline
-  after the palette closes.
+- **Memory.** Aim for about 100 MB of RAM or less with Extensions off. With Extensions on, usage
+  varies by workload. For 30–40 installed extensions, the rough target is under 350 MB total. Keep
+  memory as low as possible after the palette closes, ideally back at baseline.
 - Launch is the thing the app protects most. Work added to `AppCore.start()` or to an initialiser is the
   most expensive place to put it; defer it into a `Task` or do it on first use.
 - The palette must feel instant. Anything on the summon path is resolved once per show, never per render.
@@ -254,10 +249,10 @@ AppKit element whose label lookup calls itself until the stack overflows (the cr
 ## Localization
 
 Tinycast ships English plus German, Spanish, French, Japanese, Korean, Portuguese, Russian and
-Simplified Chinese. Every string lives in `Tinycast/Resources/Localizable.xcstrings`, keyed by its
-English source text; the compiler extracts the keys, and `./Scripts/sync-strings.sh` writes them into
-the catalog (Xcode's own build does the same in the IDE). The six privacy prompts live in
-`InfoPlist.xcstrings`, keyed by their `Info.plist` key.
+Simplified Chinese. App strings live in `Tinycast/Resources/Localizable.xcstrings`. Calculator
+answers use the engine's own `Resources/Localizable.xcstrings` and `String(localized:bundle:)`
+with `.module`. Run `./Scripts/sync-strings.sh` to update both catalogs from the compiler's extracted
+keys. The six privacy prompts live in `InfoPlist.xcstrings`, keyed by their `Info.plist` key.
 
 - **SwiftUI's own initializers localize literals already**: `Text("…")`, `Button("…")`, `.help("…")`
   and the rest take a `LocalizedStringKey`. A `String` _variable_ passed to them is shown verbatim, so
@@ -276,9 +271,8 @@ the catalog (Xcode's own build does the same in the IDE). The six privacy prompt
 - **A count is one interpolated string** (`"\(count) items"`) with plural variations in the catalog, never
   a `== 1 ?` branch.
 - **Not language, not in the catalog**: glyphs, separators and samples are `Text(verbatim:)`.
-- **Never localized**: anything from macOS, the user or an extension (app and pane names, user
-  content, everything a Raycast extension supplies or receives) and persisted formats, identifiers,
-  log text, prompts sent to a model, and what the calculator parses.
+- **Never localized**: anything from macOS or the user (app and pane names, user content) and
+  persisted formats, identifiers, log text, prompts sent to a model, and what the calculator parses.
 - **Tinycast's own command names are translated and stay findable in English**: `CommandID`,
   `SystemAction` and `WindowCommand` keep their English source as `englishName`, which the launcher
   indexes as an alternate title.

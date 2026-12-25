@@ -53,7 +53,7 @@ uninstall` and `brew list` keep working unchanged.
   The preference travels through settings backups and `general.automaticallyCheckForUpdates` in
   settings.json; release metadata stays in the feature's own cache file.
 - **The app shows no release notes.** The Changelog item in the palette's app menu opens
-  `https://tinycast.dev/changelog/`.
+  the fork’s GitHub Releases page.
 
 ## The pill
 
@@ -68,8 +68,7 @@ uninstall` and `brew list` keep working unchanged.
 A pill cannot hold a failure's text, so Details opens a dialog with the reason and Try Again.
 
 The pill sits beside the menu circle in the footer. The compact bar has no footer, so there it ends
-the header row. It cannot reuse `ExtensionToastPill`, because extension views stay in
-`Features/Extensions/`, and an extension toast covers it.
+the header row.
 
 ## Channel and version
 
@@ -157,8 +156,8 @@ later quit and reopen. A launch of an older version shows that the update could 
 since the swap at quit has no window to report in. A newer version only clears it, so a brew or DMG
 install never reports.
 
-Nothing here touches `~/Library/Preferences`, `~/Library/Caches` or `Application Support`, so no
-setting, clipboard entry, note or snippet is affected by an update, by `brew upgrade`, or by both.
+The updater replaces the app bundle, not user data. On first launch v0.23.0 runs a separate
+[legacy extension migration](../migrations.md#legacy-extension-removal).
 
 ## Releasing into it
 

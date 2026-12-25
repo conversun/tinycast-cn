@@ -7,13 +7,16 @@ const { execFileSync } = require("node:child_process");
 
 const root = path.resolve(__dirname, "..");
 const tablePath = "Tinycast/Resources/Localizable.xcstrings";
+const calculator = "Packages/CalculatorEngine/Sources/CalculatorEngine";
+const calculatorTablePath = `${calculator}/Resources/Localizable.xcstrings`;
 const args = process.argv.slice(2);
 if (args.includes("--help")) {
-  console.log("Usage: node Scripts/check-localization.js [--extracted <Localizable.strings or Localizable.xcstrings>]");
+  console.log("Usage: node Scripts/check-localization.js [--extracted <table> [app|calculator]]");
   console.log("Checks duplicate keys, format arguments, dynamic title coverage and computed Text properties.");
   process.exit(0);
 }
-if (args.length && (args.length !== 2 || args[0] !== "--extracted")) {
+if (args.length && (args.length < 2 || args.length > 3 || args[0] !== "--extracted"
+    || !["app", "calculator"].includes(args[2] ?? "app"))) {
   console.error("Use --help for usage.");
   process.exit(2);
 }
@@ -26,9 +29,8 @@ function plist(file) {
   }));
 }
 const problems = [];
-const resources = ["Localizable", "InfoPlist"];
-for (const name of resources) {
-  const file = `Tinycast/Resources/${name}.xcstrings`;
+const resources = [tablePath, "Tinycast/Resources/InfoPlist.xcstrings", calculatorTablePath];
+for (const file of resources) {
   const seen = new Set();
   for (const match of read(file).matchAll(/^    ("(?:[^"\\]|\\.)*")\s*:/gm)) {
     const key = JSON.parse(match[1]);
@@ -41,7 +43,8 @@ for (const name of resources) {
       problems.push(`${file}: Empty translation: ${key}`);
     }
   }
-  if (fs.existsSync(path.join(root, `Tinycast/zh-Hans.lproj/${name}.strings`))) {
+  const name = path.basename(file, ".xcstrings");
+  if (file.startsWith("Tinycast/") && fs.existsSync(path.join(root, `Tinycast/zh-Hans.lproj/${name}.strings`))) {
     problems.push(`${name}: obsolete zh-Hans.lproj input duplicates compiled catalog output`);
   }
 }
@@ -56,8 +59,11 @@ const table = Object.fromEntries(Object.entries(catalog.strings).map(([key, entr
   key, entry.localizations?.["zh-Hans"]?.stringUnit?.value
     ?? entry.localizations?.["zh-Hans"]?.variations?.plural?.other?.stringUnit?.value,
 ]));
-function requireKey(key, source) {
-  if (/\p{L}/u.test(key) && !table[key] && catalog.strings[key]?.shouldTranslate !== false) {
+function hasChinese(entry) {
+  return Boolean(entry?.localizations?.["zh-Hans"]) || entry?.shouldTranslate === false;
+}
+function requireKey(key, source, strings = catalog.strings) {
+  if (/\p{L}/u.test(key) && !hasChinese(strings[key])) {
     problems.push(`${source}: missing “${key}”`);
   }
 }
@@ -66,7 +72,7 @@ const catalogs = [
   "Tinycast/Features/Settings/AppAppearance.swift",
   "Tinycast/Features/Settings/SettingsTab.swift",
   "Tinycast/Features/Settings/InterfaceSize.swift",
-  "Tinycast/Features/WindowManagement/Model/WindowLayoutAnchor.swift",
+  "Tinycast/Features/WindowManagement/Layouts/Model/WindowLayoutAnchor.swift",
   "Tinycast/Features/Launcher/Model/CommandID.swift",
 ];
 for (const file of catalogs) {
@@ -85,7 +91,7 @@ for (const file of [
   }
 }
 const dynamicBadges = new Set();
-const scienceFile = "Tinycast/Features/Calculator/Model/CalcScience.swift";
+const scienceFile = `${calculator}/Phrases/CalcScience.swift`;
 for (const match of read(scienceFile).matchAll(/\("([^"]+)", "[^"]+"\)/g)) {
   const key = match[1].replace(/(^|\s)([a-z])/g, (_, space, letter) => space + letter.toUpperCase());
   dynamicBadges.add(key);
@@ -97,14 +103,14 @@ const newUnitSymbols = new Set([
   "mach", "in/s", "ft/min", "inHg", "gee", "dyn", "kgf", "eV", "keV", "MeV",
   "GeV", "erg", "thm", "ft·lbf", "TNT", "GW", "PS", "BTU/h", "GHz", "bpm",
 ]);
-const unitFile = "Tinycast/Features/Calculator/Model/CalcUnitCatalog.swift";
+const unitFile = `${calculator}/Units/CalcUnitCatalog.swift`;
 for (const match of read(unitFile).matchAll(/^\s+([^|\n]+)\|([^|\n]+)\|/gm)) {
   if (!newUnitSymbols.has(match[1])) continue;
   dynamicBadges.add(match[2]);
   requireKey(match[2], unitFile);
 }
 for (const [key, source] of [
-  ["Satoshi", "Tinycast/Features/Calculator/Model/CalcCurrency.swift"],
+  ["Satoshi", `${calculator}/Currency/CalcCurrency.swift`],
   ["Kilometers per Second", unitFile],
 ]) {
   dynamicBadges.add(key);
@@ -147,8 +153,10 @@ for (const file of swiftFiles(path.join(root, "Tinycast"))) {
 let extractedCount = 0;
 if (args.length) {
   const extracted = args[1].endsWith(".xcstrings") ? JSON.parse(read(args[1])).strings : plist(args[1]);
-  for (const key of Object.keys(extracted)) requireKey(key, args[1]);
+  const owner = args[2] === "calculator" ? JSON.parse(read(calculatorTablePath)) : catalog;
+  for (const key of Object.keys(extracted)) requireKey(key, args[1], owner.strings);
   extractedCount = Object.keys(extracted).length;
+  if (!extractedCount) problems.push(`${args[1]}: extracted no keys`);
 }
 if (problems.length) {
   console.error(problems.map((problem) => `FAIL: ${problem}`).join("\n"));

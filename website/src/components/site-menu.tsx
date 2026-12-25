@@ -1,71 +1,123 @@
 "use client";
 
 import {
-  SidebarDrawerContent,
-  SidebarDrawerOverlay,
-  SidebarProvider,
-  useSidebar,
-} from "fumadocs-ui/components/sidebar/base";
+  Cancel01Icon,
+  Menu09Icon,
+  Search01Icon,
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { useSearchContext } from "fumadocs-ui/contexts/search";
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
-import { nav } from "../data/site";
-import { DocsProvider } from "./docs-provider";
+import { useEffect, useRef, useState } from "react";
+import { sidebarNav, site } from "../data/site";
+import { barMenuButtonClass, barSearchButtonClass } from "./ui/icon-button";
 import { Link } from "./ui/link";
+import { SiteBrand } from "./ui/site-brand";
 
-// Fumadocs' docs drawer only renders inside its docs layout, so its classes are restated here
-// to make the site's phone menu the same drawer.
-const drawerOverlayClass =
-  "fixed inset-0 z-40 backdrop-blur-xs data-[state=open]:animate-fd-fade-in data-[state=closed]:animate-fd-fade-out";
-const drawerClass =
-  "fixed inset-y-0 inset-e-0 z-40 flex w-[85%] max-w-[380px] flex-col border-s bg-fd-background text-[0.9375rem] shadow-lg data-[state=open]:animate-fd-sidebar-in data-[state=closed]:animate-fd-sidebar-out";
-const itemClass =
-  "relative flex flex-row items-center gap-2 rounded-lg p-2 text-start text-fd-muted-foreground transition-colors hover:bg-fd-accent/50 hover:text-fd-accent-foreground/80 hover:transition-none data-[active=true]:bg-fd-primary/10 data-[active=true]:text-fd-primary";
+const menuLinks = [
+  ...sidebarNav,
+  { label: "Support", href: site.support },
+] as const;
 
-function withoutTrailingSlash(path: string) {
-  return path.length > 1 ? path.replace(/\/$/, "") : path;
-}
+export function SiteMenu() {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(false);
+  const { open: searching, setOpenSearch } = useSearchContext();
+  const pathname = usePathname().replace(/\/$/, "");
 
-// The provider closes the drawer when the path changes, which an anchor on this page never does.
-function isSamePageAnchor(href: string, pathname: string) {
-  const [path, hash] = href.split("#");
-  return hash !== undefined && (path || "/") === pathname;
-}
+  function close() {
+    dialog.current?.close();
+  }
 
-// Search and the drawer state live in Fumadocs' providers, the same ones the docs layout mounts.
-export function SiteMenuProvider({ children }: { children: ReactNode }) {
-  return (
-    <DocsProvider>
-      <SidebarProvider>{children}</SidebarProvider>
-    </DocsProvider>
-  );
-}
+  useEffect(() => {
+    if (!open) return;
+    const desktop = window.matchMedia("(min-width: 48rem)");
+    desktop.addEventListener("change", close);
+    return () => desktop.removeEventListener("change", close);
+  }, [open]);
 
-export function SiteMenuDrawer({ banner }: { banner: ReactNode }) {
-  const pathname = withoutTrailingSlash(usePathname());
-  const { setOpen } = useSidebar();
-  const close = () => setOpen(false);
+  useEffect(() => {
+    if (searching) close();
+  }, [searching]);
 
   return (
-    <>
-      <SidebarDrawerOverlay className={drawerOverlayClass} />
-      <SidebarDrawerContent aria-label="Menu" className={drawerClass}>
-        <div className="flex flex-col gap-3 p-4 pb-2">{banner}</div>
-        <nav aria-label="Sections" className="flex flex-col gap-0.5 p-4">
-          {nav.map((item) => (
-            <Link
-              key={item.label}
-              href={item.href}
-              data-active={item.href === pathname}
-              onClick={
-                isSamePageAnchor(item.href, pathname) ? close : undefined
-              }
-              className={itemClass}
+    <div className="flex items-center md:hidden">
+      <button
+        type="button"
+        aria-label="Search docs"
+        aria-haspopup="dialog"
+        className={barSearchButtonClass}
+        onClick={() => setOpenSearch(true)}
+      >
+        <HugeiconsIcon icon={Search01Icon} size={18} aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        aria-label="Open the menu"
+        aria-controls="site-menu"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        className={barMenuButtonClass}
+        onClick={() => {
+          dialog.current?.showModal();
+          setOpen(true);
+        }}
+      >
+        <HugeiconsIcon
+          icon={Menu09Icon}
+          size={24}
+          strokeWidth={1.8}
+          aria-hidden="true"
+        />
+      </button>
+      <dialog
+        ref={dialog}
+        id="site-menu"
+        aria-label="Menu"
+        onClose={() => setOpen(false)}
+        onClick={(event) => {
+          if (event.target instanceof Element && event.target.closest("a"))
+            close();
+        }}
+        className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none flex-col overflow-hidden bg-canvas text-fg open:flex backdrop:bg-canvas"
+      >
+        <div className="flex h-12 shrink-0 items-center justify-between border-b border-border px-4 sm:px-10">
+          <SiteBrand />
+          <button
+            type="button"
+            aria-label="Close the menu"
+            className={barMenuButtonClass}
+            onClick={close}
+          >
+            <HugeiconsIcon icon={Cancel01Icon} size={21} />
+          </button>
+        </div>
+        {open && (
+          <div className="relative flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain [scrollbar-width:none]">
+            <nav
+              aria-label="Sections"
+              className="flex flex-col px-5 py-5 text-menu leading-8 tracking-tight text-fg-muted sm:px-10"
             >
-              {item.label}
-            </Link>
-          ))}
-        </nav>
-      </SidebarDrawerContent>
-    </>
+              {menuLinks.map(({ label, href }) => (
+                <Link
+                  key={href}
+                  href={href}
+                  aria-current={
+                    pathname === href
+                      ? "page"
+                      : pathname.startsWith(href + "/")
+                        ? "location"
+                        : undefined
+                  }
+                  className="py-4 transition-colors hover:text-fg aria-[current]:text-fg"
+                >
+                  {label}
+                </Link>
+              ))}
+            </nav>
+          </div>
+        )}
+      </dialog>
+    </div>
   );
 }
